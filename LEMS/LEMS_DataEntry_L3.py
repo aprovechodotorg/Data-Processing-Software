@@ -1,5 +1,7 @@
 import tkinter as tk
 from tkinter import ttk, filedialog, messagebox
+import LEMS_i18n as i18n
+from LEMS_i18n import t, t_field
 import LEMS_DataProcessing_IO as io
 import os
 from LEMS_EnergyCalcs_ISO import LEMS_EnergyCalcs
@@ -20,13 +22,38 @@ from PIL import ImageTk
 class LEMSDataCruncher_L3(tk.Frame):
     def __init__(self, root): #Set window
         tk.Frame.__init__(self, root)
+        self.root = root
+        self.energy_files = []
+        self.build_ui()
 
-        self.notebook = ScrollableNotebook(root, wheelscroll=True, tabmenu=True)
+    def change_language(self, event=None):
+        new_lang_name = self.lang_combo.get()
+        langs = i18n.get_available_languages()
+        new_code = "en"
+        for code, name in langs.items():
+            if name == new_lang_name or code == new_lang_name:
+                new_code = code
+                break
+        if new_code == i18n.get_language():
+            return
+        saved_folder = self.folder_path_var.get() if hasattr(self, 'folder_path_var') else ""
+        i18n.set_language(new_code, save=True)
+        self.rebuild_ui(saved_folder)
+
+    def rebuild_ui(self, saved_folder=""):
+        for widget in self.winfo_children():
+            widget.destroy()
+        version = '1.0'
+        self.root.title(t("app.title_l3", version=version))
+        self.build_ui(saved_folder)
+
+    def build_ui(self, initial_folder=""):
+        self.notebook = ScrollableNotebook(self, wheelscroll=True, tabmenu=True)
         self.notebook.grid(row=0, column=0, sticky="nsew")
 
         # Create a new frame
         self.tab_frame = tk.Frame(self.notebook)
-        self.notebook.add(self.tab_frame, text="Folder Selection")
+        self.notebook.add(self.tab_frame, text=t("tab.folder_selection"))
         self.tab_frame.grid_rowconfigure(0, weight=1)
         self.tab_frame.grid_columnconfigure(0, weight=1)
 
@@ -53,27 +80,35 @@ class LEMSDataCruncher_L3(tk.Frame):
         self.inner_frame.bind("<Configure>", self.onFrameConfigure)
         self.canvas.bind("<Configure>", self.onFrameConfigure)
 
-        instructions = f"Select a folder which contains test folders with Level 2 outputs to analyze."
+        instructions = t("instructions.folder_selection_l3")
         self.instructions = tk.Text(self.inner_frame, wrap="word", height=1, width=90)
         self.instructions.insert(tk.END, instructions)
         self.instructions.grid(row=0, column=0, columnspan=2)
         self.instructions.config(state="disabled")
 
         # File Path Entry
-        tk.Label(self.inner_frame, text="Select Folder:").grid(row=1, column=0)
-        self.folder_path_var = tk.StringVar()
+        tk.Label(self.inner_frame, text=t("label.select_folder")).grid(row=1, column=0)
+        self.folder_path_var = tk.StringVar(value=initial_folder)
         self.folder_path = tk.Entry(self.inner_frame, textvariable=self.folder_path_var, width=150)
         self.folder_path.grid(row=1, column=0)
 
-        # Initialize energy_files as an instance variable
-        self.energy_files = []
-
         # create a button to browse folders on computer
-        browse_button = tk.Button(self.inner_frame, text="Browse", command=self.on_browse)
+        browse_button = tk.Button(self.inner_frame, text=t("btn.browse_short"), command=self.on_browse)
         browse_button.grid(row=1, column=1)
 
+        # Language dropdown selector
+        lang_frame = tk.Frame(self.inner_frame, background="#ffffff")
+        lang_frame.grid(row=1, column=2, sticky="w", padx=(10, 20))
+        tk.Label(lang_frame, text=t("label.language"), background="#ffffff").pack(side="left", padx=5)
+        langs = i18n.get_available_languages()
+        self.lang_combo = ttk.Combobox(lang_frame, values=list(langs.values()), state="readonly", width=12)
+        current_code = i18n.get_language()
+        self.lang_combo.set(langs.get(current_code, "English"))
+        self.lang_combo.bind("<<ComboboxSelected>>", self.change_language)
+        self.lang_combo.pack(side="left")
+
         # OK button
-        ok_button = tk.Button(self.inner_frame, text="OK", command=self.on_okay)
+        ok_button = tk.Button(self.inner_frame, text=t("btn.ok"), command=self.on_okay)
         ok_button.anchor()
         ok_button.grid(row=4, column=0)
 
@@ -142,7 +177,7 @@ class LEMSDataCruncher_L3(tk.Frame):
                 # Delete all tabs after the menu tab, starting from the second tab
                 to_forget = []
                 for i in range(self.notebook.index("end")):
-                    if self.notebook.tab(i, "text") == "Folder Selection":
+                    if i == 0 or self.notebook.tab(i, "text") in ("Folder Selection", t("tab.folder_selection")):
                         pass
                     else:
                         to_forget.append(i)
@@ -158,7 +193,7 @@ class LEMSDataCruncher_L3(tk.Frame):
                 # Create a new frame for each tab
                 tab_frame = tk.Frame(self.notebook)
                 #self.tab_frame.grid(row=1, column=0)
-                self.notebook.add(tab_frame, text="Menu")
+                self.notebook.add(tab_frame, text=t("tab.menu"))
                 # Add the tab to the notebook with the folder name as the tab label
                 #self.notebook.add(self.tab_frame, text=os.path.basename('All Output Comparison'))
 
@@ -175,31 +210,26 @@ class LEMSDataCruncher_L3(tk.Frame):
                 blank.grid(row=0, column=2, rowspan=2)
 
                 # Exit button
-                exit_button = tk.Button(self.frame, text="EXIT", command=root.quit, bg="red", fg="white")
+                exit_button = tk.Button(self.frame, text=t("btn.exit"), command=self.root.quit if hasattr(self, 'root') else root.quit, bg="red", fg="white")
                 exit_button.grid(row=0, column=3, padx=25, pady=5, sticky="e")
 
-                self.custom_table = tk.Button(self.frame, text="Create a Table of Selected Outputs", command=self.on_custom)
+                self.custom_table = tk.Button(self.frame, text=t("btn.create_table_selected_outputs"), command=self.on_custom)
                 self.custom_table.grid(row=1, column=0)
 
-                self.boxplot_button = tk.Button(self.frame, text="Create Boxplot", command=self.on_boxplot)
+                self.boxplot_button = tk.Button(self.frame, text=t("btn.create_box_plot"), command=self.on_boxplot)
                 self.boxplot_button.grid(row=2, column=0)
 
-                self.barchart_button = tk.Button(self.frame, text="Create Bar Chart", command=self.on_barchart)
+                self.barchart_button = tk.Button(self.frame, text=t("btn.create_bar_chart"), command=self.on_barchart)
                 self.barchart_button.grid(row=3, column=0)
 
-                self.scatterplot_button = tk.Button(self.frame, text="Create Scatter Plot", command=self.on_scatterplot)
+                self.scatterplot_button = tk.Button(self.frame, text=t("btn.create_scatter_plot"), command=self.on_scatterplot)
                 self.scatterplot_button.grid(row=4, column=0)
 
-                self.subplotscatterplot_button = tk.Button(self.frame, text="Create Subplot Scatter Plot", command=self.on_subplotscatterplot)
+                self.subplotscatterplot_button = tk.Button(self.frame, text=t("btn.create_subplot_scatter_plot"), command=self.on_subplotscatterplot)
                 self.subplotscatterplot_button.grid(row=5, column=0)
 
                 # Instructions
-                message = f'Use the following menu options to graph and analyze data.\n' \
-                          f'Box plots take the value of each level 1 test value in a level 2 group and create a boxplot.\n' \
-                          f'Box plots are recommended for tests with several runs.\n' \
-                          f'Bar charts take the average from each level 2 as makes that the height of the bar.\n' \
-                          f'Bar charts also take the calculated uncertainty to create error bars.\n' \
-                          f'Scatter plots plot each individual point with a red line indicating the mean.'
+                message = t("instructions.l3_graph_options")
                 instructions = tk.Text(self.frame, width=85, wrap="word", height=13)
                 instructions.grid(row=1, column=1, rowspan=320, padx=5, pady=(0, 320))
                 instructions.insert(tk.END, message)
@@ -240,7 +270,7 @@ class LEMSDataCruncher_L3(tk.Frame):
                     self.tab_frame.pack(side="left")
                     # Add the tab to the notebook with the folder name as the tab label
                     testname = os.path.basename(os.path.dirname(folder))
-                    self.notebook.add(self.tab_frame, text=testname + ' All Outputs')
+                    self.notebook.add(self.tab_frame, text=t("tab.all_outputs_test", testname=testname))
 
                     # Set up the frame as you did for the original frame
                     self.frame = tk.Frame(self.tab_frame, background="#ffffff")
@@ -268,7 +298,7 @@ class LEMSDataCruncher_L3(tk.Frame):
                     #self.tab_frame.grid(row=1, column=0)
                     self.tab_frame.pack(side="left")
                     # Add the tab to the notebook with the folder name as the tab label
-                    self.notebook.add(self.tab_frame, text=testname + ' ISO Table')
+                    self.notebook.add(self.tab_frame, text=t("tab.iso_table_test", testname=testname))
 
                     # Set up the frame as you did for the original frame
                     self.frame = tk.Frame(self.tab_frame, background="#ffffff")
@@ -293,15 +323,15 @@ class LEMSDataCruncher_L3(tk.Frame):
             write = 1
             data, units = LEMS_CSVFormatted_L3(self.input_path, self.output_path, self.output_path_excel, self.choice_path, self.log_path, write)
         except PermissionError:
-            message = f"File: {self.output_path} is open in another program, close and try again."
-            messagebox.showerror("Error", message)
+            message = t("err.file.open_permission", path=self.output_path)
+            messagebox.showerror(t("msg.error"), message)
         except Exception as e:
             traceback.print_exception(type(e), e, e.__traceback__)  # Print error message with line number)
 
         # Check if the tab exists
         tab_index = None
         for i in range(self.notebook.index("end")):
-            if self.notebook.tab(i, "text") == "Custom Comparison":
+            if self.notebook.tab(i, "text") in ("Custom Comparison", t("tab.custom_comparison")):
                 tab_index = i
         if tab_index is None:
             # Create a new frame for each tab
@@ -309,7 +339,7 @@ class LEMSDataCruncher_L3(tk.Frame):
             #self.tab_frame.grid(row=1, column=0)
             self.tab_frame.pack(side="left")
             # Add the tab to the notebook with the folder name as the tab label
-            self.notebook.add(self.tab_frame, text="Custom Comparison")
+            self.notebook.add(self.tab_frame, text=t("tab.custom_comparison"))
 
             # Set up the frame as you did for the original frame
             self.frame = tk.Frame(self.tab_frame, background="#ffffff")
@@ -323,7 +353,7 @@ class LEMSDataCruncher_L3(tk.Frame):
             #self.tab_frame.grid(row=1, column=0)
             self.tab_frame.pack(side="left")
             # Add the tab to the notebook with the folder name as the tab label
-            self.notebook.add(self.tab_frame, text="Custom Comparison")
+            self.notebook.add(self.tab_frame, text=t("tab.custom_comparison"))
 
             # Set up the frame as you did for the original frame
             self.frame = tk.Frame(self.tab_frame, background="#ffffff")
@@ -346,14 +376,14 @@ class LEMSDataCruncher_L3(tk.Frame):
         # Check if the plot tab exists
         tab_index = None
         for i in range(self.notebook.index("end")):
-            if self.notebook.tab(i, "text") == ("Subplot Scatter Plot"):
+            if self.notebook.tab(i, "text") in ("Subplot Scatter Plot", t("tab.subplot_scatter_plot")):
                 tab_index = i
         if tab_index is None:  # if no tab exists
             # Create a new frame for each tab
             self.newtab_frame = tk.Frame(self.notebook, height=300000)
             self.newtab_frame.pack(side="left")
             # Add the tab to the notebook with the folder name as the tab label
-            self.notebook.add(self.newtab_frame, text="Subplot Scatter Plot")
+            self.notebook.add(self.newtab_frame, text=t("tab.subplot_scatter_plot"))
 
             # Set up the frame
             self.newframe = tk.Frame(self.newtab_frame, background="#ffffff")
@@ -366,7 +396,7 @@ class LEMSDataCruncher_L3(tk.Frame):
             self.newtab_frame = tk.Frame(self.notebook, height=300000)
             self.newtab_frame.pack(side="left")
             # Add the tab to the notebook with the folder name as the tab label
-            self.notebook.add(self.newtab_frame, text="Subplot Scatter Plot")
+            self.notebook.add(self.newtab_frame, text=t("tab.subplot_scatter_plot"))
 
             # Set up the frame
             self.newframe = tk.Frame(self.newtab_frame, background="#ffffff")
@@ -389,14 +419,14 @@ class LEMSDataCruncher_L3(tk.Frame):
         # Check if the plot tab exists
         tab_index = None
         for i in range(self.notebook.index("end")):
-            if self.notebook.tab(i, "text") == (variable + " Scatter Plot"):
+            if self.notebook.tab(i, "text") in (variable + " Scatter Plot", f"{variable} {t('tab.scatter_plot')}"):
                 tab_index = i
         if tab_index is None:  # if no tab exists
             # Create a new frame for each tab
             self.newtab_frame = tk.Frame(self.notebook, height=300000)
             self.newtab_frame.pack(side="left")
             # Add the tab to the notebook with the folder name as the tab label
-            self.notebook.add(self.newtab_frame, text=variable + " Scatter Plot")
+            self.notebook.add(self.newtab_frame, text=f"{variable} {t('tab.scatter_plot')}")
 
             # Set up the frame
             self.newframe = tk.Frame(self.newtab_frame, background="#ffffff")
@@ -409,7 +439,7 @@ class LEMSDataCruncher_L3(tk.Frame):
             self.newtab_frame = tk.Frame(self.notebook, height=300000)
             self.newtab_frame.pack(side="left")
             # Add the tab to the notebook with the folder name as the tab label
-            self.notebook.add(self.newtab_frame, text=variable + " Scatter Plot")
+            self.notebook.add(self.newtab_frame, text=f"{variable} {t('tab.scatter_plot')}")
 
             # Set up the frame
             self.newframe = tk.Frame(self.newtab_frame, background="#ffffff")
@@ -432,14 +462,14 @@ class LEMSDataCruncher_L3(tk.Frame):
         # Check if the plot tab exists
         tab_index = None
         for i in range(self.notebook.index("end")):
-            if self.notebook.tab(i, "text") == (""):
+            if self.notebook.tab(i, "text") in (variable + " Bar Chart", f"{variable} {t('tab.bar_chart')}"):
                 tab_index = i
         if tab_index is None:  # if no tab exists
             # Create a new frame for each tab
             self.newtab_frame = tk.Frame(self.notebook, height=300000)
             self.newtab_frame.pack(side="left")
             # Add the tab to the notebook with the folder name as the tab label
-            self.notebook.add(self.newtab_frame, text=variable + " Bar Chart")
+            self.notebook.add(self.newtab_frame, text=f"{variable} {t('tab.bar_chart')}")
 
             # Set up the frame
             self.newframe = tk.Frame(self.newtab_frame, background="#ffffff")
@@ -452,7 +482,7 @@ class LEMSDataCruncher_L3(tk.Frame):
             self.newtab_frame = tk.Frame(self.notebook, height=300000)
             self.newtab_frame.pack(side="left")
             # Add the tab to the notebook with the folder name as the tab label
-            self.notebook.add(self.newtab_frame, text=variable + " Bar Chart")
+            self.notebook.add(self.newtab_frame, text=f"{variable} {t('tab.bar_chart')}")
 
             # Set up the frame
             self.newframe = tk.Frame(self.newtab_frame, background="#ffffff")
@@ -475,14 +505,14 @@ class LEMSDataCruncher_L3(tk.Frame):
         # Check if the plot tab exists
         tab_index = None
         for i in range(self.notebook.index("end")):
-            if self.notebook.tab(i, "text") == (""):
+            if self.notebook.tab(i, "text") in (variable + " Box Plot", f"{variable} {t('tab.box_plot')}"):
                 tab_index = i
         if tab_index is None:  # if no tab exists
             # Create a new frame for each tab
             self.newtab_frame = tk.Frame(self.notebook, height=300000)
             self.newtab_frame.pack(side="left")
             # Add the tab to the notebook with the folder name as the tab label
-            self.notebook.add(self.newtab_frame, text=variable + " Box Plot")
+            self.notebook.add(self.newtab_frame, text=f"{variable} {t('tab.box_plot')}")
 
             # Set up the frame
             self.newframe = tk.Frame(self.newtab_frame, background="#ffffff")
@@ -495,7 +525,7 @@ class LEMSDataCruncher_L3(tk.Frame):
             self.newtab_frame = tk.Frame(self.notebook, height=300000)
             self.newtab_frame.pack(side="left")
             # Add the tab to the notebook with the folder name as the tab label
-            self.notebook.add(self.newtab_frame, text=variable + " Box Plot")
+            self.notebook.add(self.newtab_frame, text=f"{variable} {t('tab.box_plot')}")
 
             # Set up the frame
             self.newframe = tk.Frame(self.newtab_frame, background="#ffffff")
@@ -571,9 +601,7 @@ class LEMSDataCruncher_L3(tk.Frame):
         # Create a multiselection box in tkinter
         postselect = []
         if existing_file_paths or self.L2_files:
-            instructions = f'The following paths were found within this directory.\n' \
-                           f'Any preselected path were found in: {csv_file_path}\n' \
-                           f'Please select which tests you would like to compare and press OK.'
+            instructions = t("instructions.l3_found_paths", path=csv_file_path)
             message = tk.Text(self.inner_frame, wrap="word", width=112, height=4)
             message.grid(row=2, column=0)
             message.insert(tk.END, instructions)
@@ -593,20 +621,19 @@ class LEMSDataCruncher_L3(tk.Frame):
 
             self.file_selection_listbox.selection_set(0, defualt_selection - 1)
 
-            ok_button = tk.Button(self.inner_frame, text="OK", command=self.on_ok)
+            ok_button = tk.Button(self.inner_frame, text=t("btn.ok"), command=self.on_okay)
             ok_button.grid(row=4, column=0)
         else:
-            instructions = f'No files ending with EnergyInputs were found inside this folder. ' \
-                           f'Please check that files exist and are named correctly before trying again.'
+            instructions = t("err.l3_no_energy_inputs")
             try:
                 message = tk.Text(self.frame, wrap="word", width=112, height=4)
                 message.grid(row=2, column=0)
                 message.insert(tk.END, instructions)
                 message.configure(state="disabled")
             except AttributeError:
-                message = 'No level 2 files found, please check folder contents and try again'
+                message = t("err.l3_no_l2_files")
                 # Error
-                messagebox.showerror("Error", message)
+                messagebox.showerror(t("msg.error"), message)
 
     def destroy_widgets(self):
         """
@@ -661,7 +688,7 @@ class CustomTable(tk.Frame):
             self.variable_data[i] = [variable_name, variable_units, table_entry]
 
         #okay button for when user wants to update plot
-        ok_button = tk.Button(self.scrollable_frame, text="OK", command=self.save)
+        ok_button = tk.Button(self.scrollable_frame, text=t("btn.save"), command=self.save)
         ok_button.grid(row=len(self.variable_data) + 1, column=2, pady=10)
 
         # Set the height of the scrollable frame
@@ -672,7 +699,7 @@ class CustomTable(tk.Frame):
         self.scrollbar.grid(row=1, column=1, sticky="ns")
 
         # Exit button
-        exit_button = tk.Button(self, text="EXIT", command=root.quit, bg="red", fg="white")
+        exit_button = tk.Button(self, text=t("btn.exit"), command=root.quit, bg="red", fg="white")
         exit_button.grid(row=0, column=4, padx=(410, 5), pady=5, sticky="e")
 
         # Create a frame to hold the table
@@ -768,8 +795,8 @@ class CustomTable(tk.Frame):
             write = 1
             data, units = LEMS_CSVFormatted_L3(self.input_path, self.output_path, self.output_path_excel, self.choice_path, self.log_path, write)
         except PermissionError:
-            message = f"File: {self.plots_path} is open in another program, close and try again."
-            messagebox.showerror("Error", message)
+            message = t("err.file.open_permission", path=getattr(self, 'csv_file_path', ''))
+            messagebox.showerror(t("msg.error"), message)
         except Exception as e:
             traceback.print_exception(type(e), e, e.__traceback__)  # Print error message with line number)
 
@@ -819,7 +846,7 @@ class SubplotScatterPlot(tk.Frame):
         blank.grid(row=0, column=0, columnspan=4)
 
         # Exit button
-        exit_button = tk.Button(self, text="EXIT", command=root.quit, bg="red", fg="white")
+        exit_button = tk.Button(self, text=t("btn.exit"), command=root.quit, bg="red", fg="white")
         exit_button.grid(row=0, column=3, padx=(410, 5), pady=5, sticky="e")
 
         # Display image
@@ -865,7 +892,7 @@ class SubplotScatterPlot(tk.Frame):
             self.variable_data[i] = [variable_name, plotted_entry]
 
         #okay button for when user wants to update plot
-        ok_button = tk.Button(self.scrollable_frame, text="OK", command=self.save)
+        ok_button = tk.Button(self.scrollable_frame, text=t("btn.save"), command=self.save)
         ok_button.grid(row=len(self.variable_data) + 1, column=4, pady=10)
 
         # Set the height of the scrollable frame
@@ -903,8 +930,8 @@ class SubplotScatterPlot(tk.Frame):
             write = 0
             LEMS_subplotscatterplot(self.input_path, self.choicepath, self.figpath, self.log_path)
         except PermissionError:
-            message = f"File: {self.choicepath} is open in another program, close and try again."
-            messagebox.showerror("Error", message)
+            message = t("err.file.open_permission", path=self.choicepath)
+            messagebox.showerror(t("msg.error"), message)
         except Exception as e:
             traceback.print_exception(type(e), e, e.__traceback__)  # Print error message with line number)
 
@@ -924,7 +951,7 @@ class ScatterPlot(tk.Frame):
         blank.grid(row=0, column=0, columnspan=4)
 
         # Exit button
-        exit_button = tk.Button(self, text="EXIT", command=root.quit, bg="red", fg="white")
+        exit_button = tk.Button(self, text=t("btn.exit"), command=root.quit, bg="red", fg="white")
         exit_button.grid(row=0, column=4, padx=(410, 5), pady=5, sticky="e")
 
         # Display image
@@ -943,7 +970,7 @@ class BarChart(tk.Frame):
         blank.grid(row=0, column=0, columnspan=4)
 
         # Exit button
-        exit_button = tk.Button(self, text="EXIT", command=root.quit, bg="red", fg="white")
+        exit_button = tk.Button(self, text=t("btn.exit"), command=root.quit, bg="red", fg="white")
         exit_button.grid(row=0, column=4, padx=(410, 5), pady=5, sticky="e")
 
         # Display image
@@ -962,7 +989,7 @@ class BoxPlot(tk.Frame):
         blank.grid(row=0, column=0, columnspan=4)
 
         # Exit button
-        exit_button = tk.Button(self, text="EXIT", command=root.quit, bg="red", fg="white")
+        exit_button = tk.Button(self, text=t("btn.exit"), command=root.quit, bg="red", fg="white")
         exit_button.grid(row=0, column=4, padx=(410, 5), pady=5, sticky="e")
 
         # Display image
@@ -978,13 +1005,13 @@ class L3ISOTable(tk.Frame):
         tk.Frame.__init__(self, root)
 
         # Exit button
-        exit_button = tk.Button(self, text="EXIT", command=root.quit, bg="red", fg="white")
+        exit_button = tk.Button(self, text=t("btn.exit"), command=root.quit, bg="red", fg="white")
         exit_button.grid(row=0, column=4, padx=(350, 5), pady=5, sticky="e")
 
         self.find_entry = tk.Entry(self, width=100)
         self.find_entry.grid(row=0, column=0, padx=0, pady=0, columnspan=3)
 
-        find_button = tk.Button(self, text="Find", command=self.find_text)
+        find_button = tk.Button(self, text=t("btn.find"), command=self.find_text)
         find_button.grid(row=0, column=3, padx=0, pady=0)
 
 
@@ -1095,13 +1122,13 @@ class L3Table(tk.Frame):
         tk.Frame.__init__(self, root)
 
         # Exit button
-        exit_button = tk.Button(self, text="EXIT", command=root.quit, bg="red", fg="white")
+        exit_button = tk.Button(self, text=t("btn.exit"), command=root.quit, bg="red", fg="white")
         exit_button.grid(row=0, column=4, padx=(350, 5), pady=5, sticky="e")
 
         self.find_entry = tk.Entry(self, width=100)
         self.find_entry.grid(row=0, column=0, padx=0, pady=0, columnspan=3)
 
-        find_button = tk.Button(self, text="Find", command=self.find_text)
+        find_button = tk.Button(self, text=t("btn.find"), command=self.find_text)
         find_button.grid(row=0, column=3, padx=0, pady=0)
 
 
@@ -1190,17 +1217,17 @@ class ISOTable(tk.Frame):
 
         self.test = tk.Text(self, wrap="word", height=1, width=75)
         self.test.grid(row=0, column=0, padx=0, pady=0, columnspan=3)
-        self.test.insert(tk.END, "Test Name: " + testname)
+        self.test.insert(tk.END, f"{t('label.test_name')}: {testname}")
         self.test.configure(state="disabled")
 
         # Exit button
-        exit_button = tk.Button(self, text="EXIT", command=root.quit, bg="red", fg="white")
+        exit_button = tk.Button(self, text=t("btn.exit"), command=root.quit, bg="red", fg="white")
         exit_button.grid(row=1, column=4, padx=(350, 5), pady=5, sticky="e")
 
         self.find_entry = tk.Entry(self, width=100)
         self.find_entry.grid(row=1, column=0, padx=0, pady=0, columnspan=3)
 
-        find_button = tk.Button(self, text="Find", command=self.find_text)
+        find_button = tk.Button(self, text=t("btn.find"), command=self.find_text)
         find_button.grid(row=1, column=3, padx=0, pady=0)
 
         self.header = tk.Text(self, wrap="word", height=6, width=149)
@@ -1312,17 +1339,17 @@ class CompareTable(tk.Frame):
 
         self.test = tk.Text(self, wrap="word", height=1, width=75)
         self.test.grid(row=0, column=0, padx=0, pady=0, columnspan=3)
-        self.test.insert(tk.END, "Test Name: " + testname)
+        self.test.insert(tk.END, f"{t('label.test_name')}: {testname}")
         self.test.configure(state="disabled")
 
         # Exit button
-        exit_button = tk.Button(self, text="EXIT", command=root.quit, bg="red", fg="white")
+        exit_button = tk.Button(self, text=t("btn.exit"), command=root.quit, bg="red", fg="white")
         exit_button.grid(row=1, column=4, padx=(350, 5), pady=5, sticky="e")
 
         self.find_entry = tk.Entry(self, width=100)
         self.find_entry.grid(row=1, column=0, padx=0, pady=0, columnspan=3)
 
-        find_button = tk.Button(self, text="Find", command=self.find_text)
+        find_button = tk.Button(self, text=t("btn.find"), command=self.find_text)
         find_button.grid(row=1, column=3, padx=0, pady=0)
 
         self.header = tk.Text(self, wrap="word", height=6, width=149)
@@ -1558,9 +1585,16 @@ class ScrollableNotebook(ttk.Frame):
 
 
 if __name__ == "__main__":
+    import argparse
+    parser = argparse.ArgumentParser(description="LEMS Data Entry L3")
+    parser.add_argument("--lang", choices=list(i18n.get_available_languages().keys()), default=None, help="Set language")
+    args, unknown = parser.parse_known_args()
+    if args.lang:
+        i18n.set_language(args.lang)
+
     root = tk.Tk()
     version = '1.0'
-    root.title("App L3. Version: " + version)
+    root.title(t("app.title_l3", version=version))
     try:
         root.iconbitmap("ARC-Logo.ico")
     except:
