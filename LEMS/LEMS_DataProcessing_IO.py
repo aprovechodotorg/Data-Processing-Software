@@ -17,7 +17,7 @@
 #
 #    Contact: sam@aprovecho.org
 
-from uncertainties import ufloat
+from uncertainties import ufloat, UFloat
 import csv
 import chardet
 from openpyxl import load_workbook
@@ -404,20 +404,15 @@ def load_timeseries_with_uncertainty(Inputpath):
     Falls back to :func:`load_timeseries` when no ``_uc`` columns are present so
     callers work identically on uncertainty-free and uncertainty-enabled CSVs.
     """
-    rawdata = chardet.detect(open(Inputpath, "rb").read())
-    encoding = rawdata['encoding'] or 'utf-8'
+    encoding = detect_encoding(Inputpath) or 'utf-8'
 
     stuff = []
     try:
         with open(Inputpath, encoding=encoding) as f:
-            reader = csv.reader(f)
-            for row in reader:
-                stuff.append(row)
+            stuff = list(csv.reader(f))
     except (UnicodeDecodeError, LookupError):
         with open(Inputpath, encoding='utf-8-sig', errors='replace') as f:
-            reader = csv.reader(f)
-            for row in reader:
-                stuff.append(row)
+            stuff = list(csv.reader(f))
 
     if not stuff:
         return [], {}, {}
@@ -425,7 +420,22 @@ def load_timeseries_with_uncertainty(Inputpath):
     raw_names = stuff[0]
     has_uc = any(col.endswith('_uc') for col in raw_names)
     if not has_uc:
-        return load_timeseries(Inputpath)
+        names = raw_names
+        units = {}
+        data = {}
+        raw_units = stuff[1]
+        data_rows = stuff[2:]
+        for n, name in enumerate(names):
+            units[name] = raw_units[n]
+            col = []
+            for row in data_rows:
+                v = row[n]
+                try:
+                    col.append(float(v))
+                except (ValueError, TypeError):
+                    col.append(v)
+            data[name] = col
+        return names, units, data
 
     raw_units = stuff[1]
     data_rows = stuff[2:]
@@ -1013,37 +1023,27 @@ def write_timeseries_without_uncertainty(Outputpath, Names, Units, Data):
     if os.path.isfile(Outputpath):
         os.remove(Outputpath)  # and remove it (because writing appends)
 
-    # make list for names row and units row
-    Namesrow = []  # initialize empty row
-    Unitsrow = []  # initialize empty row
+    Namesrow = list(Names)
+    Unitsrow = [Units[name] for name in Names]
+    cols = []
     for name in Names:
-        Namesrow.append(name)
-        # Namesrow.append(name+'_uc')
-        Unitsrow.append(Units[name])
-        # Unitsrow.append(Units[name])
-    # store data as a list of lists to print by row
-    output = [Namesrow, Unitsrow]  # initialize list of output lines starting with header
-    for n in range(len(Data['time'])):  # for each data point in the time series
-        row = []  # initialize blank row
-        for name in Names:  # for each channel
-            try:  # ufloat
-                row.append(Data[name][n].n)  # add the data point
-                # row.append(Data[name][n].s)          #add the data point
-            except:  # not ufloat
-                row.append(Data[name][n])  # add the data point
-                # row.append('')                                  #add the data point
-        output.append(row)  # add the row to the output list
-        if n % 1000 == 0 or n == len(Data['time']) - 1:
-            # print to the output file
-            with open(Outputpath, 'a', newline='') as csvfile:
-                writer = csv.writer(csvfile)
-                for outrow in output:
-                    writer.writerow(outrow)
-            output = []
+        col = Data[name]
+        n_col = len(col)
+        if n_col and (isinstance(col[0], UFloat) or isinstance(col[n_col >> 1], UFloat) or isinstance(col[-1], UFloat)):
+            cols.append([v.n if isinstance(v, UFloat) else v for v in col])
+        elif n_col and (hasattr(col[0], 'n') or hasattr(col[-1], 'n')):
+            cols.append([v.n if hasattr(v, 'n') else v for v in col])
+        else:
+            cols.append(col)
 
-            timestampobject = dt.now()  # get timestamp from operating system
-            timestampstring = timestampobject.strftime("%H:%M:%S")
-            print(str(n) + ' ' + timestampstring)
+    with open(Outputpath, 'w', newline='') as csvfile:
+        writer = csv.writer(csvfile)
+        writer.writerow(Namesrow)
+        writer.writerow(Unitsrow)
+        writer.writerows(zip(*cols))
+
+    timestampstring = dt.now().strftime("%H:%M:%S")
+    print(f"{len(Data['time'])} {timestampstring}")
 
     ##print to the output file
     # with open(Outputpath,'w',newline='') as csvfile:

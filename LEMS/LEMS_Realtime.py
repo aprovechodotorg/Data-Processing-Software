@@ -22,7 +22,7 @@ import os
 import csv
 import numpy as np
 import math
-from uncertainties import ufloat, unumpy, umath
+from uncertainties import ufloat, unumpy, umath, UFloat
 import matplotlib
 if matplotlib.get_backend().lower() != 'agg' and not os.environ.get('MPLBACKEND'):
     try:
@@ -51,9 +51,181 @@ savefig = 'averagingperiod.png'
 logpath='log.txt'
 ##################################
 
+def _has_ufloat(series):
+    """Fast check whether a column contains UFloat values without scanning every row."""
+    n = len(series)
+    if n == 0:
+        return False
+    return (
+        isinstance(series[0], UFloat)
+        or (n > 1 and isinstance(series[n >> 1], UFloat))
+        or (n > 2 and isinstance(series[-1], UFloat))
+    )
+
+
 def _to_nominal_list(series):
     """Return a list of nominal floats/values suitable for matplotlib plotting."""
-    return [v.n if hasattr(v, 'n') else v for v in series]
+    return [v.n if isinstance(v, UFloat) else (v.n if hasattr(v, 'n') else v) for v in series]
+
+
+def _parse_datetime_series(time_list):
+    """Parse timestamp strings quickly, falling back to strptime for non-standard formats."""
+    out = []
+    append = out.append
+    for val in time_list:
+        s = val if isinstance(val, str) else str(val)
+        n = len(s)
+        if n == 17 and s[8] == ' ' and s[11] == ':' and s[14] == ':':
+            try:
+                append(dt(int(s[0:4]), int(s[4:6]), int(s[6:8]),
+                          int(s[9:11]), int(s[12:14]), int(s[15:17])))
+                continue
+            except ValueError:
+                pass
+        elif n == 19 and s[4] == '-' and s[7] == '-' and s[10] == ' ' and s[13] == ':' and s[16] == ':':
+            try:
+                append(dt(int(s[0:4]), int(s[5:7]), int(s[8:10]),
+                          int(s[11:13]), int(s[14:16]), int(s[17:19])))
+                continue
+            except ValueError:
+                pass
+        try:
+            append(dt.strptime(s, '%Y%m%d %H:%M:%S'))
+        except ValueError:
+            append(dt.strptime(s, '%Y-%m-%d %H:%M:%S'))
+    return out
+
+
+class _USeries:
+    """Vectorized first-order linear uncertainty series backed by NumPy arrays."""
+    __slots__ = ('nom', 'derivs', 'valid')
+
+    def __init__(self, nom, derivs=None, valid=None):
+        self.nom = nom
+        self.derivs = derivs if derivs is not None else {}
+        self.valid = valid if valid is not None else np.isfinite(nom)
+
+    @classmethod
+    def from_scalar(cls, val, length):
+        if isinstance(val, UFloat):
+            nom = np.full(length, float(val.n), dtype=np.float64)
+            derivs = {
+                k: np.full(length, float(d) * float(k.s), dtype=np.float64)
+                for k, d in val.derivatives.items()
+                if (float(d) * float(k.s)) != 0.0
+            }
+            return cls(nom, derivs, np.isfinite(nom))
+        fval = float(val)
+        return cls(np.full(length, fval, dtype=np.float64), {}, np.full(length, math.isfinite(fval), dtype=bool))
+
+    @classmethod
+    def from_list(cls, seq, tag=None, abs_u=0.0, rel_u=0.0):
+        n = len(seq)
+        nom = np.empty(n, dtype=np.float64)
+        valid = np.ones(n, dtype=bool)
+        for i, v in enumerate(seq):
+            if isinstance(v, UFloat):
+                fv = float(v.n)
+                nom[i] = fv
+                if math.isnan(fv):
+                    valid[i] = False
+            else:
+                try:
+                    fv = float(v)
+                    nom[i] = fv
+                    if math.isnan(fv):
+                        valid[i] = False
+                except (ValueError, TypeError):
+                    nom[i] = np.nan
+                    valid[i] = False
+        derivs = {}
+        if tag is not None and (abs_u != 0.0 or rel_u != 0.0):
+            unc_arr = np.where(valid, np.abs(nom * rel_u) + abs_u, 0.0)
+            derivs[tag] = unc_arr
+        return cls(nom, derivs, valid)
+
+    def _combine_derivs_linear(self, other, sa=1.0, sb=1.0):
+        out = {}
+        for k, da in self.derivs.items():
+            out[k] = sa * da
+        for k, db in other.derivs.items():
+            if k in out:
+                out[k] = out[k] + sb * db
+            else:
+                out[k] = sb * db
+        return out
+
+    def add_scalar(self, c):
+        if isinstance(c, UFloat):
+            return self + _USeries.from_scalar(c, len(self.nom))
+        return _USeries(self.nom + float(c), dict(self.derivs), self.valid.copy())
+
+    def __add__(self, other):
+        if not isinstance(other, _USeries):
+            return self.add_scalar(other)
+        return _USeries(self.nom + other.nom, self._combine_derivs_linear(other, 1.0, 1.0), self.valid & other.valid)
+
+    def __radd__(self, other):
+        return self.__add__(other)
+
+    def __mul__(self, other):
+        if not isinstance(other, _USeries):
+            if isinstance(other, UFloat):
+                other = _USeries.from_scalar(other, len(self.nom))
+            else:
+                c = float(other)
+                return _USeries(self.nom * c, {k: d * c for k, d in self.derivs.items()}, self.valid.copy())
+        out = {}
+        a_nom = self.nom
+        b_nom = other.nom
+        for k, da in self.derivs.items():
+            out[k] = da * b_nom
+        for k, db in other.derivs.items():
+            term = a_nom * db
+            out[k] = out[k] + term if k in out else term
+        return _USeries(a_nom * b_nom, out, self.valid & other.valid)
+
+    def __rmul__(self, other):
+        return self.__mul__(other)
+
+    def __truediv__(self, other):
+        if not isinstance(other, _USeries):
+            if isinstance(other, UFloat):
+                other = _USeries.from_scalar(other, len(self.nom))
+            else:
+                c = float(other)
+                if c == 0.0:
+                    return _USeries(np.full(len(self.nom), np.nan), {}, np.zeros(len(self.nom), dtype=bool))
+                return _USeries(self.nom / c, {k: d / c for k, d in self.derivs.items()}, self.valid.copy())
+        b_nom = other.nom
+        nz = self.valid & other.valid & (b_nom != 0.0)
+        safe_b = np.where(nz, b_nom, 1.0)
+        inv_b = np.where(nz, 1.0 / safe_b, 0.0)
+        a_over_b2 = np.where(nz, self.nom / (safe_b * safe_b), 0.0)
+        out = {}
+        for k, da in self.derivs.items():
+            out[k] = da * inv_b
+        for k, db in other.derivs.items():
+            term = -a_over_b2 * db
+            out[k] = out[k] + term if k in out else term
+        return _USeries(np.where(nz, self.nom / safe_b, np.nan), out, nz)
+
+    def std_array(self):
+        if not self.derivs:
+            return np.zeros(len(self.nom), dtype=np.float64)
+        var = np.zeros(len(self.nom), dtype=np.float64)
+        for d in self.derivs.values():
+            var += d * d
+        return np.sqrt(var)
+
+    def to_ufloat_list(self, orig_list):
+        stds = self.std_array()
+        nom = self.nom
+        valid = self.valid
+        has_std = bool(self.derivs)
+        if not has_std:
+            return [float(nom[i]) if valid[i] else orig_list[i] for i in range(len(orig_list))]
+        return [ufloat(float(nom[i]), float(stds[i])) if valid[i] else orig_list[i] for i in range(len(orig_list))]
 
 
 def _resolve_companion_paths(inputpath, energypath, ucpath='', emissioninputpath=''):
@@ -99,13 +271,13 @@ def _propagate_cut_uncertainty(names, avgdata, choice, ucpath, emissioninputpath
     Uses one correlated unit variable per sensor channel across timestamps so
     systematic uncertainties do not shrink by 1/sqrt(N) on averaging.
     """
-    has_any_ufloat = any(
-        any(hasattr(v, 's') for v in avgdata.get(name, []))
-        for name in names
-        if name not in ('time', 'phase', 'seconds', 'datenumbers')
-    )
-    if has_any_ufloat:
-        return
+    skip_cols = {'time', 'seconds', 'ID', 'phase', 'datenumbers'}
+    for name in names:
+        if name in skip_cols or name in ('time', 'phase', 'seconds', 'datenumbers'):
+            continue
+        series = avgdata.get(name, [])
+        if _has_ufloat(series):
+            return
 
     ucnames, ucinputs = _load_uc_inputs(ucpath)
     _, _, emval, _, emuval = _safe_load_constants(emissioninputpath)
@@ -113,8 +285,14 @@ def _propagate_cut_uncertainty(names, avgdata, choice, ucpath, emissioninputpath
     _, _, eval_c, _, euval_c = _safe_load_constants(energypath)
     _, _, aveval, _, aveuval = _safe_load_constants(avepath)
 
+    useries = {}
+
+    def _get_us(col_name):
+        if col_name not in useries:
+            useries[col_name] = _USeries.from_list(avgdata[col_name])
+        return useries[col_name]
+
     # 1. Apply sensor uncertainty from UCInputs using one shared tag per channel
-    skip_cols = {'time', 'seconds', 'ID', 'phase', 'datenumbers'}
     for name in names:
         if name in skip_cols or name not in avgdata:
             continue
@@ -131,19 +309,7 @@ def _propagate_cut_uncertainty(names, avgdata, choice, ucpath, emissioninputpath
             rel_u = 0.0
         if abs_u == 0.0 and rel_u == 0.0:
             continue
-        unit_sigma = ufloat(0.0, 1.0, tag=f'cut_uc_{name}')
-        updated = []
-        for val in avgdata[name]:
-            try:
-                fval = float(val)
-                if math.isnan(fval):
-                    updated.append(fval)
-                else:
-                    unc_i = abs(fval * rel_u) + abs_u
-                    updated.append(fval + unc_i * unit_sigma)
-            except (ValueError, TypeError):
-                updated.append(val)
-        avgdata[name] = updated
+        useries[name] = _USeries.from_list(avgdata[name], tag=f'cut_uc_{name}', abs_u=abs_u, rel_u=rel_u)
 
     # 2. Build constant ufloat inputs matching LEMS_EmissionCalcs
     stat_press = 0
@@ -186,159 +352,103 @@ def _propagate_cut_uncertainty(names, avgdata, choice, ucpath, emissioninputpath
     }
     R = 8.314
 
-    def _keep_nominal(target_name, prop_series):
-        if target_name not in avgdata or len(avgdata[target_name]) != len(prop_series):
+    def _keep_nominal_us(target_name, prop_us):
+        if target_name not in avgdata or len(avgdata[target_name]) != len(prop_us.nom):
             return
-        merged = []
-        for orig, prop in zip(avgdata[target_name], prop_series):
-            try:
-                orig_n = float(orig.n if hasattr(orig, 'n') else orig)
-            except (ValueError, TypeError):
-                merged.append(orig)
-                continue
-            if hasattr(prop, 's') and not math.isnan(orig_n):
-                merged.append(orig_n + (prop - prop.n))
-            else:
-                merged.append(orig)
-        avgdata[target_name] = merged
+        orig_us = _USeries.from_list(avgdata[target_name])
+        both_valid = orig_us.valid & prop_us.valid
+        nom = np.where(both_valid, orig_us.nom, prop_us.nom)
+        useries[target_name] = _USeries(nom, prop_us.derivs, both_valid)
 
     # 3. Propagate derived concentration, flow, ER, EF, firepower, and totmass channels
     if 'FLUEtemp' in avgdata:
+        temp_k = _get_us('FLUEtemp') + 273.15
         for species in ('CO', 'CO2', 'CO2v', 'PM', 'VOC'):
             conc_name = species + 'mass'
             if species in avgdata and conc_name in avgdata:
-                prop = []
-                for val, temp in zip(avgdata[species], avgdata['FLUEtemp']):
-                    try:
-                        if species == 'PM':
-                            prop.append(val / msc_val / 1000000.0)
-                        else:
-                            prop.append(val * MW[species] * p_duct / (temp + 273.15) / 1000000.0 / R)
-                    except Exception:
-                        prop.append('')
-                _keep_nominal(conc_name, prop)
+                val_us = _get_us(species)
+                if species == 'PM':
+                    prop = val_us / msc_val / 1000000.0
+                else:
+                    prop = val_us * MW[species] * p_duct / temp_k / 1000000.0 / R
+                _keep_nominal_us(conc_name, prop)
 
     if 'COmass' in avgdata and 'Cmass' in avgdata:
         co2_conc_key = 'CO2vmass' if 'CO2vmass' in avgdata else ('CO2mass' if 'CO2mass' in avgdata else None)
         if co2_conc_key:
             co2_mw_key = 'CO2v' if co2_conc_key == 'CO2vmass' else 'CO2'
-            prop = []
-            for co_m, co2_m in zip(avgdata['COmass'], avgdata[co2_conc_key]):
-                try:
-                    prop.append(co_m * MW['C'] / MW['CO'] + co2_m * MW['C'] / MW[co2_mw_key])
-                except Exception:
-                    prop.append('')
-            _keep_nominal('Cmass', prop)
+            prop = _get_us('COmass') * (MW['C'] / MW['CO']) + _get_us(co2_conc_key) * (MW['C'] / MW[co2_mw_key])
+            _keep_nominal_us('Cmass', prop)
 
     if 'MCE' in avgdata and 'CO' in avgdata:
         co2_key = 'CO2v' if 'CO2v' in avgdata else ('CO2' if 'CO2' in avgdata else None)
         if co2_key:
-            prop = []
-            for co2_v, co_v in zip(avgdata[co2_key], avgdata['CO']):
-                try:
-                    prop.append(co2_v / (co2_v + co_v))
-                except Exception:
-                    prop.append('')
-            _keep_nominal('MCE', prop)
+            co2_us = _get_us(co2_key)
+            co_us = _get_us('CO')
+            _keep_nominal_us('MCE', co2_us / (co2_us + co_us))
 
     if 'density' in avgdata and 'MW_duct' in avgdata and 'FLUEtemp' in avgdata:
-        prop = []
-        for mw_d, temp in zip(avgdata['MW_duct'], avgdata['FLUEtemp']):
-            try:
-                prop.append(mw_d * p_duct / (temp + 273.15) / R)
-            except Exception:
-                prop.append('')
-        _keep_nominal('density', prop)
+        temp_k = _get_us('FLUEtemp') + 273.15
+        _keep_nominal_us('density', _get_us('MW_duct') * p_duct / temp_k / R)
 
     if 'mass_flow' in avgdata and 'Flow_smooth' in avgdata and 'FLUEtemp' in avgdata:
         fac_cal = emuval.get('factory_flow_cal', emval.get('factory_flow_cal', 15.3))
         fg_cal = emuval.get('flowgrid_cal_factor', emval.get('flowgrid_cal_factor', 1.0))
-        prop = []
-        for fl_v, temp in zip(avgdata['Flow_smooth'], avgdata['FLUEtemp']):
-            try:
-                inner = fl_v / 25.4 * p_duct / (temp + 273.15)
-                inner_n = inner.n if hasattr(inner, 'n') else inner
-                if inner_n <= 0:
-                    prop.append(0.0)
-                else:
-                    root = umath.sqrt(inner) if hasattr(inner, 'n') else math.sqrt(inner)
-                    prop.append(fac_cal * fg_cal * root)
-            except Exception:
-                prop.append('')
-        _keep_nominal('mass_flow', prop)
+        temp_k = _get_us('FLUEtemp') + 273.15
+        inner = _get_us('Flow_smooth') / 25.4 * p_duct / temp_k
+        pos = inner.valid & (inner.nom > 0.0)
+        safe_inner = np.where(pos, inner.nom, 1.0)
+        root_nom = np.where(pos, np.sqrt(safe_inner), 0.0)
+        inv_2root = np.where(pos, 0.5 / np.where(pos, root_nom, 1.0), 0.0)
+        root_derivs = {k: np.where(pos, d * inv_2root, 0.0) for k, d in inner.derivs.items()}
+        root_us = _USeries(root_nom, root_derivs, inner.valid)
+        _keep_nominal_us('mass_flow', root_us * fac_cal * fg_cal)
 
     if 'vol_flow' in avgdata and 'mass_flow' in avgdata and 'density' in avgdata:
-        prop = []
-        for mf, dens in zip(avgdata['mass_flow'], avgdata['density']):
-            try:
-                prop.append(mf / dens)
-            except Exception:
-                prop.append('')
-        _keep_nominal('vol_flow', prop)
+        _keep_nominal_us('vol_flow', _get_us('mass_flow') / _get_us('density'))
 
     if 'mole_flow' in avgdata and 'mass_flow' in avgdata and 'MW_duct' in avgdata:
-        prop = []
-        for mf, mw_d in zip(avgdata['mass_flow'], avgdata['MW_duct']):
-            try:
-                prop.append(mf / mw_d)
-            except Exception:
-                prop.append('')
-        _keep_nominal('mole_flow', prop)
+        _keep_nominal_us('mole_flow', _get_us('mass_flow') / _get_us('MW_duct'))
 
     for species in ('CO', 'CO2', 'CO2v', 'PM', 'VOC'):
         conc_key = species + 'mass'
         er_key = species + '_ER'
         if conc_key in avgdata and 'vol_flow' in avgdata and er_key in avgdata:
-            prop_er = []
-            for cm, vf in zip(avgdata[conc_key], avgdata['vol_flow']):
-                try:
-                    prop_er.append(cm * vf)
-                except Exception:
-                    prop_er.append('')
-            _keep_nominal(er_key, prop_er)
+            _keep_nominal_us(er_key, _get_us(conc_key) * _get_us('vol_flow'))
+            er_us = _get_us(er_key)
             for suffix, mult in (('_ER_min', 60.0), ('_ER_hr', 3600.0)):
                 k = species + suffix
                 if k in avgdata:
-                    _keep_nominal(k, [v * mult if v != '' else '' for v in avgdata[er_key]])
+                    _keep_nominal_us(k, er_us * mult)
 
     if 'C_ER' in avgdata:
         co2_er_key = 'CO2v_ER' if 'CO2v_ER' in avgdata else ('CO2_ER' if 'CO2_ER' in avgdata else None)
         if co2_er_key and 'CO_ER' in avgdata:
             co2_mw_key = 'CO2v' if co2_er_key == 'CO2v_ER' else 'CO2'
-            prop = []
-            for co2_er, co_er in zip(avgdata[co2_er_key], avgdata['CO_ER']):
-                try:
-                    prop.append(co2_er * MW['C'] / MW[co2_mw_key] + co_er * MW['C'] / MW['CO'])
-                except Exception:
-                    prop.append('')
-            _keep_nominal('C_ER', prop)
+            prop = _get_us(co2_er_key) * (MW['C'] / MW[co2_mw_key]) + _get_us('CO_ER') * (MW['C'] / MW['CO'])
+            _keep_nominal_us('C_ER', prop)
 
     if 'C_ER' in avgdata:
+        c_er_us = _get_us('C_ER')
+        zero_c = c_er_us.nom == 0.0
+        denom_nom = np.where(zero_c, 0.001, c_er_us.nom) * 3.6
+        denom_derivs = {k: np.where(zero_c, 0.0, d * 3.6) for k, d in c_er_us.derivs.items()}
+        denom_us = _USeries(denom_nom, denom_derivs, c_er_us.valid)
         for species in ('CO', 'CO2', 'CO2v', 'PM', 'VOC'):
             er_hr_key = species + '_ER_hr'
             ef_key = species + '_EF'
             if er_hr_key in avgdata and ef_key in avgdata:
-                prop = []
-                for er_hr, c_er in zip(avgdata[er_hr_key], avgdata['C_ER']):
-                    try:
-                        c_n = c_er.n if hasattr(c_er, 'n') else c_er
-                        denom = (0.001 if c_n == 0 else c_er) * 3600.0 / 1000.0
-                        prop.append(er_hr / denom)
-                    except Exception:
-                        prop.append('')
-                _keep_nominal(ef_key, prop)
+                _keep_nominal_us(ef_key, _get_us(er_hr_key) / denom_us)
 
     if 'firepower_carbon' in avgdata and 'C_ER' in avgdata:
         ehv_val = euval_c.get('fuel_EHV_' + choice, euval_c.get('fuel_heating_value'))
         cfrac_val = euval_c.get('fuel_Cfrac_' + choice, 0.5)
         if ehv_val is not None:
-            prop = []
-            for c_er in avgdata['C_ER']:
-                try:
-                    prop.append(c_er / cfrac_val * ehv_val)
-                except Exception:
-                    prop.append('')
-            _keep_nominal('firepower_carbon', prop)
+            _keep_nominal_us('firepower_carbon', _get_us('C_ER') / cfrac_val * ehv_val)
+
+    # Materialize ufloat lists back into avgdata
+    for col_name, u_s in useries.items():
+        avgdata[col_name] = u_s.to_ufloat_list(avgdata[col_name])
 
     # Propagate correlated uncertainty onto pre-existing cumulative totals if any
     for tot_key, rate_key in (
@@ -351,14 +461,22 @@ def _propagate_cut_uncertainty(names, avgdata, choice, ucpath, emissioninputpath
         ('VOC_totmass', 'VOC_ER'),
     ):
         if tot_key in avgdata and rate_key in avgdata and avgdata[rate_key]:
-            rate_stds = [float(v.s if hasattr(v, 's') else 0.0) for v in avgdata[rate_key]]
-            rate_noms = [abs(float(v.n if hasattr(v, 'n') else v)) for v in avgdata[rate_key] if v != '']
-            mean_rel = (sum(rate_stds) / len(rate_stds)) / (sum(rate_noms) / len(rate_noms)) if rate_noms and (sum(rate_noms) > 0) else 0.0
+            if rate_key in useries:
+                r_us = useries[rate_key]
+                r_stds = r_us.std_array()
+                r_noms = r_us.nom
+                valid = r_us.valid
+                sum_noms = float(np.sum(np.abs(r_noms[valid])))
+                mean_rel = (float(np.mean(r_stds)) / (sum_noms / int(np.sum(valid)))) if np.any(valid) and sum_noms > 0 else 0.0
+            else:
+                rate_stds = [float(v.s if isinstance(v, UFloat) else 0.0) for v in avgdata[rate_key]]
+                rate_noms = [abs(float(v.n if isinstance(v, UFloat) else v)) for v in avgdata[rate_key] if v != '']
+                mean_rel = (sum(rate_stds) / len(rate_stds)) / (sum(rate_noms) / len(rate_noms)) if rate_noms and (sum(rate_noms) > 0) else 0.0
             if mean_rel > 0:
                 updated_tot = []
                 for orig in avgdata[tot_key]:
                     try:
-                        orig_n = float(orig.n if hasattr(orig, 'n') else orig)
+                        orig_n = float(orig.n if isinstance(orig, UFloat) else orig)
                         updated_tot.append(ufloat(orig_n, abs(orig_n) * mean_rel))
                     except (ValueError, TypeError):
                         updated_tot.append(orig)
@@ -369,7 +487,7 @@ def _propagate_cut_uncertainty(names, avgdata, choice, ucpath, emissioninputpath
 
 def _compute_and_write_period_outputs(names, units, avgdata, outputpath, averageoutputpath,
                                       sensorpaths, senserionpath, validnames, timeobject,
-                                      choice, logs, write_timeseries_uncertainty=False):
+                                      choice, logs, write_timeseries_uncertainty=False, sensor_cache=None):
     """Write cut-period time-series CSV and compute/write cut-period averages with uncertainties."""
     if write_timeseries_uncertainty:
         io.write_timeseries_with_uncertainty(outputpath, names, units, avgdata)
@@ -380,12 +498,12 @@ def _compute_and_write_period_outputs(names, units, avgdata, outputpath, average
     print(line)
     logs.append(line)
 
-    emweightavg = [
+    emweightavg = {
         'CO_ER', 'CO2v_ER', 'CO2_ER', 'PM_ER', 'VOC_ER', 'C_ER',
         'CO_ER_min', 'CO2v_ER_min', 'CO2_ER_min', 'PM_ER_min', 'VOC_ER_min',
         'CO_ER_hr', 'CO2v_ER_hr', 'CO2_ER_hr', 'PM_ER_hr', 'VOC_ER_hr',
         'CO_EF', 'CO2v_EF', 'CO2_EF', 'PM_EF', 'VOC_EF',
-    ]
+    }
 
     calcavg = {}
     unc = {}
@@ -398,7 +516,7 @@ def _compute_and_write_period_outputs(names, units, avgdata, outputpath, average
         if name == 'seconds':
             try:
                 calc = series[-1] - series[0]
-                if hasattr(calc, 'n'):
+                if isinstance(calc, UFloat) or hasattr(calc, 'n'):
                     calcavg[name] = float(calc.n)
                     unc[name] = float(calc.s)
                     uval[name] = calc
@@ -419,18 +537,17 @@ def _compute_and_write_period_outputs(names, units, avgdata, outputpath, average
             continue
 
         try:
-            noms = [float(v.n if hasattr(v, 'n') else v) for v in series]
-            has_u = any(hasattr(v, 's') for v in series)
-            avg_n = sum(noms) / len(noms)
+            has_u = _has_ufloat(series)
             if has_u:
-                stds = [abs(float(v.s if hasattr(v, 's') else 0.0)) for v in series]
-                avg_s = sum(stds) / len(stds)
-                res = ufloat(avg_n, avg_s)
+                noms = [float(v.n) if isinstance(v, UFloat) else float(v) for v in series]
+                stds = [abs(float(v.s)) if isinstance(v, UFloat) else 0.0 for v in series]
+                res = ufloat(sum(noms) / len(noms), sum(stds) / len(stds))
                 calcavg[name] = res.n
                 unc[name] = res.s
                 uval[name] = res
             else:
-                calcavg[name] = avg_n
+                noms = [float(v) for v in series]
+                calcavg[name] = sum(noms) / len(noms)
                 unc[name] = ''
                 uval[name] = ''
         except (ValueError, TypeError, ZeroDivisionError):
@@ -441,29 +558,47 @@ def _compute_and_write_period_outputs(names, units, avgdata, outputpath, average
     # Emission-weighted averages over cut period (Cmass weighted)
     u_x = ufloat(0.0, 1.0, tag='ew_x')
     u_c = ufloat(0.0, 1.0, tag='ew_c')
+    cmass_series = avgdata.get('Cmass', [])
+    cmass_noms = cmass_stds = None
+    if cmass_series:
+        try:
+            cmass_noms = [float(v.n) if isinstance(v, UFloat) else float(v) for v in cmass_series]
+            cmass_stds = [abs(float(v.s)) if isinstance(v, UFloat) else 0.0 for v in cmass_series]
+        except (ValueError, TypeError):
+            cmass_noms = None
+
     for name in names:
         if name not in emweightavg:
             continue
         series = avgdata.get(name, [])
-        cmass_series = avgdata.get('Cmass', [])
-        if not series or not cmass_series:
+        if not series or not cmass_series or cmass_noms is None:
             calcavg[name] = ''
             unc[name] = ''
             uval[name] = ''
             continue
         try:
-            weighted_sum = 0.0
-            cmass_sum = 0.0
+            sum_xc = 0.0
+            sum_xs_c = 0.0
+            sum_x_cs = 0.0
+            sum_c = 0.0
+            sum_cs = 0.0
             has_u = False
-            for val, cval in zip(series, cmass_series):
-                xn = float(val.n if hasattr(val, 'n') else val)
-                xs = abs(float(val.s if hasattr(val, 's') else 0.0))
-                cn = float(cval.n if hasattr(cval, 'n') else cval)
-                cs = abs(float(cval.s if hasattr(cval, 's') else 0.0))
+            for val, cn, cs in zip(series, cmass_noms, cmass_stds):
+                if isinstance(val, UFloat):
+                    xn = float(val.n)
+                    xs = abs(float(val.s))
+                else:
+                    xn = float(val)
+                    xs = 0.0
                 if xs > 0.0 or cs > 0.0:
                     has_u = True
-                weighted_sum = weighted_sum + (xn + xs * u_x) * (cn + cs * u_c)
-                cmass_sum = cmass_sum + (cn + cs * u_c)
+                sum_xc += xn * cn
+                sum_xs_c += xs * cn
+                sum_x_cs += xn * cs
+                sum_c += cn
+                sum_cs += cs
+            weighted_sum = sum_xc + sum_xs_c * u_x + sum_x_cs * u_c
+            cmass_sum = sum_c + sum_cs * u_c
             calc = weighted_sum / cmass_sum
             calcavg[name] = float(calc.n)
             if has_u:
@@ -481,32 +616,31 @@ def _compute_and_write_period_outputs(names, units, avgdata, outputpath, average
     # Add other sensor data streams for cut window
     added_sensor_names = []
     for path in sensorpaths:
-        [snames, sunits, sdata] = io.load_timeseries_with_uncertainty(path)
+        if sensor_cache is not None and path in sensor_cache:
+            snames, sunits, sdata, sdatenums, samplerate = sensor_cache[path]
+        else:
+            [snames, sunits, sdata] = io.load_timeseries_with_uncertainty(path)
 
-        for n, sname in enumerate(snames):
-            if 'TC' in sname:
-                newname = 'S' + sname
-                snames[n] = newname
-                sunits[newname] = sunits.pop(sname)
-                sdata[newname] = sdata.pop(sname)
+            for n, sname in enumerate(snames):
+                if 'TC' in sname:
+                    newname = 'S' + sname
+                    snames[n] = newname
+                    sunits[newname] = sunits.pop(sname)
+                    sdata[newname] = sdata.pop(sname)
 
-        date = sdata['time'][0][:10]
-        snames.append('dateobjects')
-        sunits['dateobjects'] = 'date'
-        sdata['dateobjects'] = []
-        for val in sdata['time']:
-            try:
-                dateobject = dt.strptime(val, '%Y%m%d %H:%M:%S')
-            except Exception:
-                dateobject = dt.strptime(val, '%Y-%m-%d %H:%M:%S')
-            sdata['dateobjects'].append(dateobject)
+            snames.append('dateobjects')
+            sunits['dateobjects'] = 'date'
+            sdata['dateobjects'] = _parse_datetime_series(sdata['time'])
 
-        snames.append('datenumbers')
-        sunits['datenumbers'] = 'date'
-        sdatenums = list(matplotlib.dates.date2num(sdata['dateobjects']))
-        sdata['datenumbers'] = sdatenums
+            snames.append('datenumbers')
+            sunits['datenumbers'] = 'date'
+            sdatenums = list(matplotlib.dates.date2num(sdata['dateobjects']))
+            sdata['datenumbers'] = sdatenums
 
-        samplerate = (sdata['seconds'][1] - sdata['seconds'][0]) * 4
+            samplerate = (sdata['seconds'][1] - sdata['seconds'][0]) * 4
+            if sensor_cache is not None:
+                sensor_cache[path] = (list(snames), sunits, sdata, sdatenums, samplerate)
+
         indices = bkg.findIndices(validnames, timeobject, sdatenums, samplerate)
         try:
             [_, adddata, _] = definePhaseData(snames, sdata, [choice], indices)
@@ -666,38 +800,34 @@ def LEMS_Realtime(inputpath, energypath, gravpath, phasepath, periodpath, output
 
     name = 'dateobjects'
     units[name] = 'date'
-    data[name] = []
-    for n, val in enumerate(data['time']):
-        dateobject = dt.strptime(val, '%Y%m%d %H:%M:%S')
-        data[name].append(dateobject)
+    data[name] = _parse_datetime_series(data['time'])
 
     name = 'datenumbers'
     units[name] = 'date'
-    datenums = matplotlib.dates.date2num(data['dateobjects'])
-    datenums = list(datenums)
+    datenums = list(matplotlib.dates.date2num(data['dateobjects']))
     data[name] = datenums
 
     samplerate = data['seconds'][1] - data['seconds'][0] #find sample rate
 
     [avgdatenums, avgdata, avgmean, validnames, timeobject, phases] = run_functions(titlenames, timestring, date, samplerate, datenums, names, data, periodpath, logs, choice, eval, eunits,
-                  eunc, emetric, phasepath, timeunits, timeunc, timeuval, inputmethod)
+                  eunc, emetric, phasepath, timeunits, timeunc, timeuval, inputmethod, reload_period=False)
 
-    for n, name in enumerate(names):
+    for name in names:
         phasename = name + '_' + choice
-        try:
+        if phasename in avgdata:
             avgdata[name] = avgdata[phasename]
-        except:
-            pass
 
     _propagate_cut_uncertainty(
         names, avgdata, choice, resolved_ucpath, resolved_empath,
         gravpath, energypath, resolved_avepath, logs
     )
 
+    sensor_cache = {}
     calcavg, unc, uval = _compute_and_write_period_outputs(
         names, units, avgdata, outputpath, averageoutputpath,
         sensorpaths, senserionpath, validnames, timeobject,
-        choice, logs, write_timeseries_uncertainty=write_timeseries_uncertainty
+        choice, logs, write_timeseries_uncertainty=write_timeseries_uncertainty,
+        sensor_cache=sensor_cache
     )
 
     ###############################################################
@@ -709,32 +839,34 @@ def LEMS_Realtime(inputpath, energypath, gravpath, phasepath, periodpath, output
 
         scalar = 10
 
-        scaledPM = []
-        for val in data['PM']:
-            v_n = val.n if hasattr(val, 'n') else val
-            scaledPM.append(v_n / scalar)
-
-        scaledavgPM = []
-        for val in avgdata['PM_' + choice]:
-            v_n = val.n if hasattr(val, 'n') else val
-            scaledavgPM.append(v_n / scalar)
+        scaledPM = [v / scalar for v in _to_nominal_list(data['PM'])]
+        scaledavgPM = [v / scalar for v in _to_nominal_list(avgdata['PM_' + choice])]
 
         #Plot PM
         ax.plot(data['datenumbers'], scaledPM, color = 'yellow', label = 'Full period PM')
         ax.plot(avgdatenums[choice], scaledavgPM, color='blue', label='Cut Period PM')
 
-        CO2v = True
+        has_firepower_carbon = 'firepower_carbon' in data
+        if has_firepower_carbon:
+            full_secondary = _to_nominal_list(data['firepower_carbon'])
+            full_secondary_label = 'Full period Firepower Carbon'
+        else:
+            full_secondary = _to_nominal_list(data['CO2'])
+            full_secondary_label = 'Full period CO2'
 
         try:
             # Plot Firepower Carbon - Variable must come from TimeSeriesMetrics (data)
             # TODO: Make variable selection interactive with a popup (e.g. easygui.choicebox)
-            ax.plot(data['datenumbers'], _to_nominal_list(data['firepower_carbon']), color = 'red', label = 'Full period Firepower Carbon')
-            ax.plot(avgdatenums[choice], _to_nominal_list(avgdata['firepower_carbon_' + choice]), color = 'green', label='Cut Period Firepower Carbon')
-        except:
-            #variable = easygui.choicebox("Select a variable to plot", choices=allnames)
-            ax.plot(data['datenumbers'], _to_nominal_list(data['CO2']), color='red', label=f'Full period CO2')
-            ax.plot(avgdatenums[choice], _to_nominal_list(avgdata['CO2' + '_' + choice]), color='green', label=f'Cut Period CO2')
-            CO2v = False
+            ax.plot(data['datenumbers'], full_secondary, color = 'red', label = full_secondary_label)
+            cut_key = ('firepower_carbon_' if has_firepower_carbon else 'CO2_') + choice
+            cut_label = 'Cut Period Firepower Carbon' if has_firepower_carbon else 'Cut Period CO2'
+            ax.plot(avgdatenums[choice], _to_nominal_list(avgdata[cut_key]), color = 'green', label=cut_label)
+        except Exception:
+            full_secondary = _to_nominal_list(data['CO2'])
+            full_secondary_label = 'Full period CO2'
+            has_firepower_carbon = False
+            ax.plot(data['datenumbers'], full_secondary, color='red', label=full_secondary_label)
+            ax.plot(avgdatenums[choice], _to_nominal_list(avgdata['CO2_' + choice]), color='green', label='Cut Period CO2')
 
         ax.legend()
         ax.set(ylabel='PM(Mm-1)/10, Firepower Carbon (kW)', title='Please confirm the time period displayed is correct')
@@ -814,24 +946,24 @@ def LEMS_Realtime(inputpath, energypath, gravpath, phasepath, periodpath, output
                 plt.ioff()  # turn off interactive plot
                 break
 
-            if changed:
-                # Record new values in averagingperiod for next time
-                io.write_constant_outputs(periodpath, titlenames, eunits, eval, eunc, emetric)
-                line = 'Updated averaging period file:' + periodpath
-                print(line)
-                logs.append(line)
+            if not changed:
+                continue
+
+            # Record new values in averagingperiod for next time
+            io.write_constant_outputs(periodpath, titlenames, eunits, eval, eunc, emetric)
+            line = 'Updated averaging period file:' + periodpath
+            print(line)
+            logs.append(line)
 
             #####################################################################
             #Updata values of new cut period
             [avgdatenums, avgdata, avgmean, validnames, timeobject, phases] = run_functions(titlenames, timestring, date, samplerate, datenums, names, data, periodpath, logs, choice, eval, eunits,
-                  eunc, emetric, phasepath, timeunits, timeunc, timeuval, inputmethod)
+                  eunc, emetric, phasepath, timeunits, timeunc, timeuval, inputmethod, reload_period=False)
 
-            for n, name in enumerate(names):
+            for name in names:
                 phasename = name + '_' + choice
-                try:
+                if phasename in avgdata:
                     avgdata[name] = avgdata[phasename]
-                except:
-                    pass
 
             _propagate_cut_uncertainty(
                 names, avgdata, choice, resolved_ucpath, resolved_empath,
@@ -841,20 +973,13 @@ def LEMS_Realtime(inputpath, energypath, gravpath, phasepath, periodpath, output
             calcavg, unc, uval = _compute_and_write_period_outputs(
                 names, units, avgdata, outputpath, averageoutputpath,
                 sensorpaths, senserionpath, validnames, timeobject,
-                choice, logs, write_timeseries_uncertainty=write_timeseries_uncertainty
+                choice, logs, write_timeseries_uncertainty=write_timeseries_uncertainty,
+                sensor_cache=sensor_cache
             )
 
             ############################################################################################
             #Update Plot
-            scaledPM = []
-            for val in data['PM']:
-                v_n = val.n if hasattr(val, 'n') else val
-                scaledPM.append(v_n / scalar)
-
-            scaledavgPM = []
-            for val in avgdata['PM_' + choice]:
-                v_n = val.n if hasattr(val, 'n') else val
-                scaledavgPM.append(v_n / scalar)
+            scaledavgPM = [v / scalar for v in _to_nominal_list(avgdata['PM_' + choice])]
 
             ax.cla()
 
@@ -862,14 +987,10 @@ def LEMS_Realtime(inputpath, energypath, gravpath, phasepath, periodpath, output
             ax.plot(data['datenumbers'], scaledPM, color = 'yellow', label = 'Full period PM')
             ax.plot(avgdatenums[choice], scaledavgPM, color = 'blue', label = 'Cut Period PM')
 
-            try:
-                # Plot Firepower Carbon - Variable must come from TimeSeriesMetrics (data)
-                # TODO: Make variable selection interactive with a popup (e.g. easygui.choicebox)
-                ax.plot(data['datenumbers'], _to_nominal_list(data['firepower_carbon']), color = 'red', label = 'Full period Firepower Carbon')
-                ax.plot(avgdatenums[choice], _to_nominal_list(avgdata['firepower_carbon_' + choice]), color = 'green', label = 'Cut Period Firepower Carbon')
-            except:
-                ax.plot(data['datenumbers'], _to_nominal_list(data['CO2']), color='red', label=f'Full period CO2')
-                ax.plot(avgdatenums[choice], _to_nominal_list(avgdata['CO2' + '_' + choice]), color='green', label=f'Cut Period CO2')
+            cut_key = ('firepower_carbon_' if has_firepower_carbon else 'CO2_') + choice
+            cut_label = 'Cut Period Firepower Carbon' if has_firepower_carbon else 'Cut Period CO2'
+            ax.plot(data['datenumbers'], full_secondary, color = 'red', label = full_secondary_label)
+            ax.plot(avgdatenums[choice], _to_nominal_list(avgdata[cut_key]), color = 'green', label = cut_label)
 
             ax.legend()
             ax.set(ylabel='PM(Mm-1)/10, Firepower Carbon (kW)', title='Please confirm the time period displayed is correct')
@@ -906,43 +1027,16 @@ def definePhaseData(Names, Data, Phases, Indices):
             Phasename = Name + '_' + Phase
             Phasedata[Phasename] = Data[Name][startindex:endindex + 1]
 
-            # calculate average value
-            if Name != 'time' and Name != 'phase':
-                print(Name)
-                try:
-                    print('1')
-                    if all(np.isnan(Phasedata[Phasename])):
-                        pass
-                        #Phasemean[Phasename] = np.nan
-                    else:
-                        ave = np.nanmean(Phasedata[Phasename])
-                        if 'datenumbers' in Name:
-                            Phasemean[Phasename] = ave
-                except:
-                    nominals = []
-                    print('2')
-                    for uval in Phasedata[Phasename]:
-                        try:
-                            nominals.append(uval.n)
-                        except:
-                            pass
-                    print('3')
-                    if all(np.isnan(nominals)):
-                        Phasemean[Phasename] = np.nan
-                    else:
-                        ave = sum(nominals) / len(nominals)
-                        if 'datenumbers' in Name:
-                            Phasemean[Phasename] = ave
-
         # time channel: use the mid-point time string
-        Phasename = 'datenumbers_' + Phase
-        Dateobject = matplotlib.dates.num2date(Phasemean[Phasename])  # convert mean date number to date object
-        Phasename = 'time_' + Phase
-        Phasemean[Phasename] = Dateobject.strftime('%Y%m%d %H:%M:%S')
+        dn_slice = Phasedata.get('datenumbers_' + Phase, [])
+        if dn_slice:
+            ave = float(np.nanmean(dn_slice))
+            Phasemean['datenumbers_' + Phase] = ave
+            Dateobject = matplotlib.dates.num2date(ave)  # convert mean date number to date object
+            Phasemean['time_' + Phase] = Dateobject.strftime('%Y%m%d %H:%M:%S')
 
         # phase channel: use phase name
-        Phasename = 'phase_' + Phase
-        Phasemean[Phasename] = Phase
+        Phasemean['phase_' + Phase] = Phase
 
     return Phasedatenums, Phasedata, Phasemean
 
@@ -990,8 +1084,9 @@ def loaddatastream(new_names, new_units, new_data, names, units, data):
 
 
 def run_functions(titlenames, timestring, date, samplerate, datenums, names, data, periodpath, logs, choice, eval, eunits,
-                  eunc, emetric, phasepath, timeunits, timeunc, timeuval, inputmethod):
-    [titlenames, timeunits, timestring, timeunc, timeuval] = io.load_constant_inputs(periodpath) 
+                  eunc, emetric, phasepath, timeunits, timeunc, timeuval, inputmethod, reload_period=True):
+    if reload_period:
+        [titlenames, timeunits, timestring, timeunc, timeuval] = io.load_constant_inputs(periodpath)
     # Convert datetime str to readable value time objects
     [validnames, timeobject] = bkg.makeTimeObjects(titlenames, timestring, date)
 
@@ -1080,6 +1175,8 @@ def detect_gasification_phase(data, choice, start_time_str, end_time_str):
                 pass
         return None
 
+    dateobjects = data.get('dateobjects')
+
     # Helper to find index in time_list
     def _find_time_idx(t_str):
         if not t_str:
@@ -1093,15 +1190,24 @@ def detect_gasification_phase(data, choice, start_time_str, end_time_str):
         if target_dt:
             best_i = None
             min_diff = float('inf')
-            for i, val in enumerate(time_list):
-                v_dt = _parse_dt(val)
-                if v_dt:
+            if dateobjects and len(dateobjects) == len(time_list):
+                for i, v_dt in enumerate(dateobjects):
                     diff = abs((v_dt - target_dt).total_seconds())
                     if diff < min_diff:
                         min_diff = diff
                         best_i = i
                         if diff == 0:
                             break
+            else:
+                for i, val in enumerate(time_list):
+                    v_dt = _parse_dt(val)
+                    if v_dt:
+                        diff = abs((v_dt - target_dt).total_seconds())
+                        if diff < min_diff:
+                            min_diff = diff
+                            best_i = i
+                            if diff == 0:
+                                break
             if best_i is not None and min_diff <= 15:
                 return best_i
         return None
@@ -1190,14 +1296,30 @@ def detect_gasification_phase(data, choice, start_time_str, end_time_str):
     stay_low_pts = max(10, int(600 / dt_sec))
     stay_low_pts = min(stay_low_pts, len(co2_smooth) - min_burn_pts - 1)
 
-    flame_idx = None
-    if stay_low_pts > 0:
-        for i in range(min_burn_pts, len(co2_smooth) - stay_low_pts):
-            if co2_smooth[i] <= co2_mid:
-                # Check sustained lower CO2
-                if np.mean(co2_smooth[i : i + stay_low_pts]) <= (co2_mid + 0.15 * delta_co2):
-                    flame_idx = i
-                    break
+    def _first_rolling_match(arr, start_i, end_i, win, cond_arr, mean_op, thresh):
+        if win <= 0 or end_i <= start_i:
+            return None
+        csum = np.empty(len(arr) + 1, dtype=np.float64)
+        csum[0] = 0.0
+        np.cumsum(arr, out=csum[1:])
+        means = (csum[start_i + win : end_i + win] - csum[start_i : end_i]) / win
+        if mean_op == 'le':
+            mask = cond_arr[start_i:end_i] & (means <= thresh)
+        else:
+            mask = cond_arr[start_i:end_i] & (means > thresh)
+        if np.any(mask):
+            return start_i + int(np.argmax(mask))
+        return None
+
+    flame_idx = _first_rolling_match(
+        co2_smooth,
+        min_burn_pts,
+        len(co2_smooth) - stay_low_pts,
+        stay_low_pts,
+        co2_smooth <= co2_mid,
+        'le',
+        co2_mid + 0.15 * delta_co2,
+    )
 
     if flame_idx is None:
         # Fallback to point of steepest negative derivative after initial burn
@@ -1231,14 +1353,18 @@ def detect_gasification_phase(data, choice, start_time_str, end_time_str):
     if co2_post_drop > 20:
         flat_window = min(max(5, int(300 / dt_sec)), len(co2_smooth) - flame_idx - min_smolder_pts - 1)
         co2_floor_level = co2_tail_min + 0.35 * co2_post_drop
-        found_burnout = False
-        if flat_window > 0:
-            for k in range(flame_idx + min_smolder_pts, len(co2_smooth) - flat_window):
-                if co2_smooth[k] <= co2_floor_level and np.mean(grad_co2[k : k + flat_window]) > -0.010:
-                    co2_burnout_idx = k
-                    found_burnout = True
-                    break
-        if not found_burnout:
+        match_k = _first_rolling_match(
+            grad_co2,
+            flame_idx + min_smolder_pts,
+            len(co2_smooth) - flat_window,
+            flat_window,
+            co2_smooth <= co2_floor_level,
+            'gt',
+            -0.010,
+        )
+        if match_k is not None:
+            co2_burnout_idx = match_k
+        else:
             co2_burnout_idx = flame_idx + int(np.argmin(co2_post))
 
     # PM Smoldering Hump Detection
@@ -1255,12 +1381,15 @@ def detect_gasification_phase(data, choice, start_time_str, end_time_str):
             decay_thresh = pm_base + max(3.0, 0.05 * pm_elevation)
             stay_base_pts = min(max(5, int(300 / dt_sec)), len(pm_smooth) - peak_abs_idx - 1)
 
-            if stay_base_pts > 0:
-                for j in range(max(peak_abs_idx, flame_idx + min_smolder_pts), len(pm_smooth) - stay_base_pts):
-                    if pm_smooth[j] <= decay_thresh:
-                        if np.mean(pm_smooth[j : j + stay_base_pts]) <= (decay_thresh + 0.03 * pm_elevation):
-                            pm_end_idx = j
-                            break
+            pm_end_idx = _first_rolling_match(
+                pm_smooth,
+                max(peak_abs_idx, flame_idx + min_smolder_pts),
+                len(pm_smooth) - stay_base_pts,
+                stay_base_pts,
+                pm_smooth <= decay_thresh,
+                'le',
+                decay_thresh + 0.03 * pm_elevation,
+            )
 
     # Reconcile: CO2 takes precedent over PM
     if pm_end_idx is not None:
