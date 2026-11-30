@@ -27,6 +27,7 @@ from LEMS_boxplots import LEMS_boxplots
 from LEMS_barcharts import LEMS_barcharts
 from LEMS_scatterplots import LEMS_scatterplots
 from LEMS_multiscatterslopt import LEMS_multiscaterplots
+from LEMS_xy_scatterplots import LEMS_xy_scatterplots
 from LEMS_multiboxplots import LEMS_multiboxplots
 from LEMS_multibarcharts import LEMS_multibarcharts
 from LEMS_subplotscatterplot import LEMS_subplotscatterplot
@@ -1093,7 +1094,7 @@ if __name__ == '__main__':
         'compare all outputs - formatted (L2)',                  # 17
         'compare cut data - unformatted (L2)',                   # 18
         'create custom comparison table (L2)',                   # 19
-        # --- L3 cross-test comparison steps (20-32) ---
+        # --- L3 cross-test comparison steps (20-33) ---
         'compare all outputs',                                   # 20
         'LP - compare all outputs',  # 21
         'compare all outputs, multi-pair',                       # 22
@@ -1104,11 +1105,12 @@ if __name__ == '__main__':
         'create custom scatter plot',                            # 27
         'create multiple scatter plots at once',                 # 28
         'create subplots of scatter plots',                      # 29
-        'create custom comparison table',                        # 30
-        'create formatted custom comparison table',              # 31
-        'create formatted custom comparison table of pairs',     # 32
+        'create X-Y scatter plot',                               # 30
+        'create custom comparison table',                        # 31
+        'create formatted custom comparison table',              # 32
+        'create formatted custom comparison table of pairs',     # 33
         # --- L2 upload step ---
-        'upload processed data (L2)',                            # 33
+        'upload processed data (L2)',                            # 34
     ]
 
     donelist = [''] * len(funs)  # initialize a list that indicates which data processing steps have been done
@@ -2508,7 +2510,39 @@ if __name__ == '__main__':
                 error = 1
             _finish_step(donelist, var, funs, error, main_logpath, logs)
 
-        elif var == '30':  # create custom comparison table (L3)
+        elif var == '30':  # create X-Y scatter plot (L3)
+            # Note: Uses PlotSelection.csv (Axis='X'/'Y', optional 'R2') and XYPlotGroups.csv (Group/Color/Marker/Include)
+            print('')
+            error = 0
+            if list_shading_groups and list_input_pairs:
+                plot_inputs = list_input_pairs
+                plot_labels = list_labels_pairs
+                plot_groups = list_shading_groups
+                savefigpath = os.path.join(folder_path, 'L3PairsXYScatterPlot')
+            else:
+                plot_inputs = list_input_L3
+                plot_labels = list_labels_L3
+                plot_groups = None
+                savefigpath = os.path.join(folder_path, 'L3XYScatterPlot')
+            parameterpath = os.path.join(folder_path, 'PlotSelection.csv')
+            groupspath = os.path.join(folder_path, 'XYPlotGroups.csv')
+            step_ident = get_plot_identifier(parameterpath, default='name')
+            plot_labels = resolve_l3_labels(folder_path, inputpath=plot_inputs, identifier=step_ident, fallback_labels=plot_labels, pair_groups=plot_groups)
+            templatepath = os.path.join(folder_path, 'FormattedCutTableL3_template_md.xlsx')
+            if not os.path.isfile(templatepath):
+                templatepath = None
+
+            try:
+                LEMS_xy_scatterplots(
+                    plot_inputs, parameterpath, groupspath, savefigpath, main_logpath,
+                    labels=plot_labels, pair_groups=plot_groups, lp_inputpath=list_input_LP, templatepath=templatepath
+                )
+            except Exception as e:
+                _log_step_error(var, funs[int(var)-1], 'cross-test', main_logpath, str(e), traceback.format_exc(), main_logpath, logs)
+                error = 1
+            _finish_step(donelist, var, funs, error, main_logpath, logs)
+
+        elif var == '31':  # create custom comparison table (L3)
             print('')
             error = 0
             inputpath = list_input_L3
@@ -2523,7 +2557,7 @@ if __name__ == '__main__':
                 error = 1
             _finish_step(donelist, var, funs, error, main_logpath, logs)
 
-        elif var == '31':  # create custom comparison table, formatted (L3)
+        elif var == '32':  # create custom comparison table, formatted (L3)
             print('')
             error = 0
             inputpath = os.path.join(folder_path, 'FormattedDataL3.csv')
@@ -2540,7 +2574,7 @@ if __name__ == '__main__':
                 error = 1
             _finish_step(donelist, var, funs, error, main_logpath, logs)
 
-        elif var == '32':  # create custom comparison table of pairs, formatted (L3)
+        elif var == '33':  # create custom comparison table of pairs, formatted (L3)
             print('')
             error = 0
             inputpath = os.path.join(folder_path, 'PairsFormattedDataL3.csv')
@@ -2554,7 +2588,7 @@ if __name__ == '__main__':
                 error = 1
             _finish_step(donelist, var, funs, error, main_logpath, logs)
 
-        elif var == '33':  # upload processed data (L2 step 20)
+        elif var == '34':  # upload processed data (L2 step 20)
             print('')
             error = 0
             compdirectory, folder = os.path.split(folder_path)

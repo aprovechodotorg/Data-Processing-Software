@@ -498,17 +498,17 @@ DEFAULT_FONT_SIZE = 10.0
 def ensure_plot_selection_csv(parameterspath, names, units=None):
     """
     Checks if PlotSelection.csv exists; if not, creates it with columns:
-    Variable, Plotted, Name, Units, Axis, Plot Number, Sort, Gradient, Outlier, % Diff, Width, Height, Font Size.
-    If it exists, normalizes it to the exact 13-column schema:
+    Variable, Plotted, Name, Units, Axis, Plot Number, Sort, Gradient, Outlier, % Diff, Width, Height, Font Size, Identifier, R2.
+    If it exists, normalizes it to the exact 15-column schema:
       - Strips any phantom/empty columns or trailing junk.
       - Repairs corrupted/overflow rows.
-      - Ensures Axis is 'Left'/'Right', Plot Number is clean, and Sort/Gradient/Outlier/% Diff/Width/Height/Font Size are preserved.
+      - Ensures Axis is 'Left'/'Right'/'X'/'Y', Plot Number is clean, and Sort/Gradient/Outlier/% Diff/Width/Height/Font Size/Identifier/R2 are preserved.
       - Appends any missing variables from names with Plotted=0.
     Returns True if created or updated with new columns/variables, False if existed unchanged.
     """
     standard_header = [
         'Variable', 'Plotted', 'Name', 'Units', 'Axis', 'Plot Number',
-        'Sort', 'Gradient', 'Outlier', '% Diff', 'Width', 'Height', 'Font Size', 'Identifier'
+        'Sort', 'Gradient', 'Outlier', '% Diff', 'Width', 'Height', 'Font Size', 'Identifier', 'R2'
     ]
     if os.path.isfile(parameterspath):
         raw_rows = []
@@ -595,6 +595,12 @@ def ensure_plot_selection_csv(parameterspath, names, units=None):
                 col_identifier = header_lower.index(cand)
                 break
 
+        col_r2 = None
+        for cand in ['r2', 'r^2', 'r²', 'trendline', 'regression', 'fit']:
+            if cand in header_lower:
+                col_r2 = header_lower.index(cand)
+                break
+
         file_updated = False
         if header != standard_header:
             file_updated = True
@@ -622,12 +628,16 @@ def ensure_plot_selection_csv(parameterspath, names, units=None):
                     axis = 'Right'
                 elif cand_axis in ('left', 'l'):
                     axis = 'Left'
+                elif cand_axis in ('x', 'x-axis', 'x axis', 'xaxis'):
+                    axis = 'X'
+                elif cand_axis in ('y', 'y-axis', 'y axis', 'yaxis'):
+                    axis = 'Y'
 
             # Plot number determination
             plot_num = ''
             if col_plot_num is not None and len(r) > col_plot_num:
                 cand_pnum = r[col_plot_num].strip()
-                if cand_pnum and cand_pnum.lower() not in ('left', 'right', '0', 'none', 'nan', 'null'):
+                if cand_pnum and cand_pnum.lower() not in ('left', 'right', 'x', 'y', '0', 'none', 'nan', 'null'):
                     plot_num = cand_pnum
 
             # Sort determination
@@ -692,6 +702,15 @@ def ensure_plot_selection_csv(parameterspath, names, units=None):
                 if cand_id:
                     identifier_val = cand_id
 
+            # R2 determination
+            r2_val = ''
+            if col_r2 is not None and len(r) > col_r2:
+                cand_r2 = r[col_r2].strip().lower()
+                if cand_r2 in ('1', 'true', 'yes', 'y', 'on', 'overall', 'all'):
+                    r2_val = 'overall'
+                elif cand_r2 in ('group', 'groups', 'per_group', 'per group', 'by group'):
+                    r2_val = 'group'
+
             # If this is the All Outputs row and dimensions/font are blank, populate system defaults
             if var_name.lower() in ('all outputs', 'all_outputs'):
                 if not width_val:
@@ -704,9 +723,9 @@ def ensure_plot_selection_csv(parameterspath, names, units=None):
             expected_row = [
                 var_name, plotted, disp_name, u, axis, plot_num,
                 sort_val, gradient_val, outlier_val, pct_diff_val,
-                width_val, height_val, font_val, identifier_val
+                width_val, height_val, font_val, identifier_val, r2_val
             ]
-            if len(r) != 14 or r[:14] != expected_row:
+            if len(r) != 15 or r[:15] != expected_row:
                 file_updated = True
 
             clean_rows.append(expected_row)
@@ -719,7 +738,7 @@ def ensure_plot_selection_csv(parameterspath, names, units=None):
             if name != 'time' and name != 'seconds' and name != 'ID' and name.strip().lower() not in existing_vars:
                 u_val = units.get(name, '') if units else ''
                 disp_name = get_default_display_name(name)
-                clean_rows.append([name, '0', disp_name, u_val, 'Left', '', '', '', '', '', '', '', '', ''])
+                clean_rows.append([name, '0', disp_name, u_val, 'Left', '', '', '', '', '', '', '', '', '', ''])
                 existing_vars.add(name.strip().lower())
                 file_updated = True
 
@@ -736,11 +755,11 @@ def ensure_plot_selection_csv(parameterspath, names, units=None):
         if name != 'time' and name != 'seconds' and name != 'ID':
             var.append(name)
     rows = [standard_header]
-    rows.append(['All Outputs', '0', '', 'units', 'Left', '', '', '', '', '', str(DEFAULT_PLOT_WIDTH), str(DEFAULT_PLOT_HEIGHT), str(int(DEFAULT_FONT_SIZE) if DEFAULT_FONT_SIZE.is_integer() else DEFAULT_FONT_SIZE), 'name'])
+    rows.append(['All Outputs', '0', '', 'units', 'Left', '', '', '', '', '', str(DEFAULT_PLOT_WIDTH), str(DEFAULT_PLOT_HEIGHT), str(int(DEFAULT_FONT_SIZE) if DEFAULT_FONT_SIZE.is_integer() else DEFAULT_FONT_SIZE), 'name', ''])
     for v in var[1:]:
         u = units.get(v, '') if units else ''
         disp_name = get_default_display_name(v)
-        rows.append([v, '0', disp_name, u, 'Left', '', '', '', '', '', '', '', '', ''])
+        rows.append([v, '0', disp_name, u, 'Left', '', '', '', '', '', '', '', '', '', ''])
     with open(parameterspath, 'w', newline='', encoding='utf-8') as csvfile:
         writer = csv.writer(csvfile)
         writer.writerows(rows)
@@ -837,9 +856,11 @@ def load_plot_selection_csv(parameterspath, return_plot_configs=False, return_so
             res.append(pct_diff_flags)
         return tuple(res)
 
-    grouped_numbered = {}  # plot_num -> {'left': [], 'right': []}
+    grouped_numbered = {}  # plot_num -> {'left': [], 'right': [], 'x': [], 'y': []}
     ordered_plot_nums = []
     unnumbered = []
+    unnumbered_x = []
+    unnumbered_y = []
     plot_item_meta = {}
     plotted_vars = set()
 
@@ -860,11 +881,13 @@ def load_plot_selection_csv(parameterspath, return_plot_configs=False, return_so
         col_height = None
         col_font_size = None
         col_identifier = None
+        col_r2 = None
 
         global_width = DEFAULT_PLOT_WIDTH
         global_height = DEFAULT_PLOT_HEIGHT
         global_font_size = DEFAULT_FONT_SIZE
         global_identifier = 'name'
+        global_r2 = ''
         custom_widths = {}
         custom_heights = {}
         custom_font_sizes = {}
@@ -944,6 +967,12 @@ def load_plot_selection_csv(parameterspath, return_plot_configs=False, return_so
                         if cand in header_row:
                             col_identifier = header_row.index(cand)
                             break
+
+                    col_r2 = None
+                    for cand in ['r2', 'r^2', 'r²', 'trendline', 'regression', 'fit']:
+                        if cand in header_row:
+                            col_r2 = header_row.index(cand)
+                            break
                     continue
                 else:
                     header_row = []
@@ -959,10 +988,18 @@ def load_plot_selection_csv(parameterspath, return_plot_configs=False, return_so
             t_unit = row[col_unit].strip() if col_unit is not None and len(row) > col_unit else ''
 
             axis_val = row[col_axis].strip() if col_axis is not None and len(row) > col_axis else ''
-            axis = 'Right' if axis_val.lower() in ('right', 'r') else 'Left'
+            axis_low = axis_val.lower()
+            if axis_low in ('right', 'r'):
+                axis = 'Right'
+            elif axis_low in ('x', 'x-axis', 'x axis', 'xaxis'):
+                axis = 'X'
+            elif axis_low in ('y', 'y-axis', 'y axis', 'yaxis'):
+                axis = 'Y'
+            else:
+                axis = 'Left'
 
             p_num = row[col_plot_num].strip() if col_plot_num is not None and len(row) > col_plot_num else ''
-            if p_num and p_num.lower() in ('0', 'none', 'nan', 'null', 'left', 'right'):
+            if p_num and p_num.lower() in ('0', 'none', 'nan', 'null', 'left', 'right', 'x', 'y'):
                 p_num = ''
 
             sort_val = row[col_sort].strip() if col_sort is not None and len(row) > col_sort else ''
@@ -989,6 +1026,15 @@ def load_plot_selection_csv(parameterspath, return_plot_configs=False, return_so
             id_str = row[col_identifier].strip() if col_identifier is not None and len(row) > col_identifier else ''
             row_ident = id_str.lower() if id_str.lower() in ('code', 'name') else ''
 
+            # R2 determination
+            r2_raw = row[col_r2].strip().lower() if col_r2 is not None and len(row) > col_r2 else ''
+            if r2_raw in ('1', 'true', 'yes', 'y', 'on', 'overall', 'all'):
+                row_r2 = 'overall'
+            elif r2_raw in ('group', 'groups', 'per_group', 'per group', 'by group'):
+                row_r2 = 'group'
+            else:
+                row_r2 = ''
+
             def _to_pos_float(v):
                 if not v:
                     return None
@@ -1011,6 +1057,8 @@ def load_plot_selection_csv(parameterspath, return_plot_configs=False, return_so
                     global_font_size = row_fs
                 if row_ident:
                     global_identifier = row_ident
+                if row_r2:
+                    global_r2 = row_r2
 
             if row_ident:
                 custom_identifiers[var_key] = row_ident
@@ -1053,10 +1101,12 @@ def load_plot_selection_csv(parameterspath, return_plot_configs=False, return_so
                 'height': row_h,
                 'font_size': row_fs,
                 'identifier': row_ident or global_identifier,
+                'r2': row_r2,
             }
 
             if plotted_val == '1':
-                plotnames.append(var_key)
+                if axis in ('Left', 'Right'):
+                    plotnames.append(var_key)
                 plotted_vars.add(var_key)
                 if var_name:
                     plotted_vars.add(var_name)
@@ -1065,10 +1115,14 @@ def load_plot_selection_csv(parameterspath, return_plot_configs=False, return_so
 
                 if p_num:
                     if p_num not in grouped_numbered:
-                        grouped_numbered[p_num] = {'left': [], 'right': []}
+                        grouped_numbered[p_num] = {'left': [], 'right': [], 'x': [], 'y': []}
                         ordered_plot_nums.append(p_num)
                     if axis == 'Right':
                         grouped_numbered[p_num]['right'].append(var_key)
+                    elif axis == 'X':
+                        grouped_numbered[p_num]['x'].append(var_key)
+                    elif axis == 'Y':
+                        grouped_numbered[p_num]['y'].append(var_key)
                     else:
                         grouped_numbered[p_num]['left'].append(var_key)
 
@@ -1081,7 +1135,12 @@ def load_plot_selection_csv(parameterspath, return_plot_configs=False, return_so
                         plot_item_meta[(p_num, axis, disp_name)] = row_meta
                         plot_item_meta[(p_num, disp_name)] = row_meta
                 else:
-                    unnumbered.append(row_meta)
+                    if axis == 'X':
+                        unnumbered_x.append(row_meta)
+                    elif axis == 'Y':
+                        unnumbered_y.append(row_meta)
+                    else:
+                        unnumbered.append(row_meta)
 
                 display_names[var_key] = disp_name if disp_name else var_key
                 target_units[var_key] = t_unit
@@ -1341,6 +1400,83 @@ def load_plot_selection_csv(parameterspath, return_plot_configs=False, return_so
                     'identifier': id_s,
                 })
 
+        # X-Y scatter plot pairs for this plot number
+        xs = group.get('x', [])
+        ys = group.get('y', [])
+        if xs and ys:
+            x_items = _group_axis_variables(xs)
+            y_items = _group_axis_variables(ys)
+            for x_item in x_items:
+                for y_item in y_items:
+                    if x_item[0] == 'combined':
+                        _, x_var_a, x_var_b, x_family, x_suffix = x_item
+                        x_var = x_var_a
+                        x_combined = (x_var_a, x_var_b, x_family, x_suffix)
+                        meta_xa = plot_item_meta.get((p_num, 'X', x_var_a)) or plot_item_meta.get((p_num, x_var_a)) or {}
+                        meta_xb = plot_item_meta.get((p_num, 'X', x_var_b)) or plot_item_meta.get((p_num, x_var_b)) or {}
+                        outlier_x = (meta_xa.get('outlier') or meta_xb.get('outlier') or outlier_filters.get(x_var_a, '') or outlier_filters.get(x_var_b, '')).strip()
+                        r2_x = meta_xa.get('r2') or meta_xb.get('r2') or ''
+                        w_x = meta_xa.get('width') or meta_xb.get('width')
+                        h_x = meta_xa.get('height') or meta_xb.get('height')
+                        fs_x = meta_xa.get('font_size') or meta_xb.get('font_size')
+                        id_x = meta_xa.get('identifier') or meta_xb.get('identifier')
+                    else:
+                        x_var = x_item[1]
+                        x_combined = None
+                        meta_x = plot_item_meta.get((p_num, 'X', x_var)) or plot_item_meta.get((p_num, x_var)) or {}
+                        outlier_x = (meta_x.get('outlier') or outlier_filters.get(x_var, '')).strip()
+                        r2_x = meta_x.get('r2') or ''
+                        w_x = meta_x.get('width')
+                        h_x = meta_x.get('height')
+                        fs_x = meta_x.get('font_size')
+                        id_x = meta_x.get('identifier')
+
+                    if y_item[0] == 'combined':
+                        _, y_var_a, y_var_b, y_family, y_suffix = y_item
+                        y_var = y_var_a
+                        y_combined = (y_var_a, y_var_b, y_family, y_suffix)
+                        meta_ya = plot_item_meta.get((p_num, 'Y', y_var_a)) or plot_item_meta.get((p_num, y_var_a)) or {}
+                        meta_yb = plot_item_meta.get((p_num, 'Y', y_var_b)) or plot_item_meta.get((p_num, y_var_b)) or {}
+                        outlier_y = (meta_ya.get('outlier') or meta_yb.get('outlier') or outlier_filters.get(y_var_a, '') or outlier_filters.get(y_var_b, '')).strip()
+                        r2_y = meta_ya.get('r2') or meta_yb.get('r2') or ''
+                        w_y = meta_ya.get('width') or meta_yb.get('width')
+                        h_y = meta_ya.get('height') or meta_yb.get('height')
+                        fs_y = meta_ya.get('font_size') or meta_yb.get('font_size')
+                        id_y = meta_ya.get('identifier') or meta_yb.get('identifier')
+                    else:
+                        y_var = y_item[1]
+                        y_combined = None
+                        meta_y = plot_item_meta.get((p_num, 'Y', y_var)) or plot_item_meta.get((p_num, y_var)) or {}
+                        outlier_y = (meta_y.get('outlier') or outlier_filters.get(y_var, '')).strip()
+                        r2_y = meta_y.get('r2') or ''
+                        w_y = meta_y.get('width')
+                        h_y = meta_y.get('height')
+                        fs_y = meta_y.get('font_size')
+                        id_y = meta_y.get('identifier')
+
+                    w_xy = w_x or w_y or custom_widths.get(x_var) or custom_widths.get(y_var) or global_width
+                    h_xy = h_x or h_y or custom_heights.get(x_var) or custom_heights.get(y_var) or global_height
+                    fs_xy = fs_x or fs_y or custom_font_sizes.get(x_var) or custom_font_sizes.get(y_var) or global_font_size
+                    id_xy = id_x or id_y or custom_identifiers.get(x_var) or custom_identifiers.get(y_var) or global_identifier
+                    r2_xy = r2_x or r2_y or global_r2
+
+                    plot_configs.append({
+                        'type': 'xy',
+                        'plot_num': p_num,
+                        'x': x_var,
+                        'x_combined': x_combined,
+                        'y': y_var,
+                        'y_combined': y_combined,
+                        'outlier_x': outlier_x,
+                        'outlier_y': outlier_y,
+                        'r2': r2_xy,
+                        'width': w_xy,
+                        'height': h_xy,
+                        'figsize': (w_xy, h_xy),
+                        'font_size': fs_xy,
+                        'identifier': id_xy,
+                    })
+
     # 2. Unnumbered plots (independent single plots)
     for item in unnumbered:
         var_name = item['var_key']
@@ -1366,6 +1502,34 @@ def load_plot_selection_csv(parameterspath, return_plot_configs=False, return_so
             'identifier': id_u,
         })
 
+    # 3. Unnumbered X-Y pairs (if user set Axis=X and Axis=Y without Plot Number)
+    if unnumbered_x and unnumbered_y:
+        for xm in unnumbered_x:
+            for ym in unnumbered_y:
+                x_var = xm['var_key']
+                y_var = ym['var_key']
+                w_xy = xm.get('width') or ym.get('width') or custom_widths.get(x_var) or custom_widths.get(y_var) or global_width
+                h_xy = xm.get('height') or ym.get('height') or custom_heights.get(x_var) or custom_heights.get(y_var) or global_height
+                fs_xy = xm.get('font_size') or ym.get('font_size') or custom_font_sizes.get(x_var) or custom_font_sizes.get(y_var) or global_font_size
+                id_xy = xm.get('identifier') or ym.get('identifier') or custom_identifiers.get(x_var) or custom_identifiers.get(y_var) or global_identifier
+                r2_xy = xm.get('r2') or ym.get('r2') or global_r2
+                plot_configs.append({
+                    'type': 'xy',
+                    'plot_num': '',
+                    'x': x_var,
+                    'x_combined': None,
+                    'y': y_var,
+                    'y_combined': None,
+                    'outlier_x': xm.get('outlier') or outlier_filters.get(x_var, '').strip(),
+                    'outlier_y': ym.get('outlier') or outlier_filters.get(y_var, '').strip(),
+                    'r2': r2_xy,
+                    'width': w_xy,
+                    'height': h_xy,
+                    'figsize': (w_xy, h_xy),
+                    'font_size': fs_xy,
+                    'identifier': id_xy,
+                })
+
     res = [plotnames, display_names, target_units]
     if return_plot_configs:
         res.append(plot_configs)
@@ -1374,6 +1538,182 @@ def load_plot_selection_csv(parameterspath, return_plot_configs=False, return_so
     if return_pct_diff:
         res.append(pct_diff_flags)
     return tuple(res)
+
+
+DEFAULT_XY_COLORS = [
+    '#1f77b4', '#ff7f0e', '#2ca02c', '#d62728', '#9467bd',
+    '#8c564b', '#e377c2', '#7f7f7f', '#bcbd22', '#17becf',
+    '#393b79', '#637939', '#8c6d31', '#843c39', '#7b4173',
+    '#3182bd', '#e6550d', '#31a354', '#756bb1', '#636363',
+]
+
+
+def ensure_xy_plot_groups_csv(groups_csv_path, test_labels, pair_groups=None):
+    """
+    Ensures XYPlotGroups.csv exists with columns:
+      Test, Group, Color, Marker, Include
+
+    - If the file does not exist, creates it with one row per entry in test_labels.
+      If pair_groups is provided, pre-populates Group from the matching pair group name
+      so related tests share a color/legend group by default.
+    - If the file already exists, preserves user edits to Group, Color, Marker, and Include,
+      and appends any newly discovered test_labels with default colors.
+    Returns True if created or updated, False if unchanged.
+    """
+    header = ['Test', 'Group', 'Color', 'Marker', 'Include']
+
+    # Map test index -> pair group name when available
+    idx_to_group = {}
+    if pair_groups:
+        for pg in pair_groups:
+            gname = str(pg.get('name', '')).strip()
+            if not gname:
+                continue
+            for idx in pg.get('indices', []):
+                idx_to_group[idx] = gname
+
+    existing_rows = []
+    existing_by_test = {}
+    group_color_map = {}
+    file_exists = os.path.isfile(groups_csv_path)
+
+    if file_exists:
+        with open(groups_csv_path, 'r', newline='', encoding='utf-8-sig') as f:
+            reader = csv.reader(f)
+            raw_rows = [r for r in reader if r and any(c.strip() for c in r)]
+
+        if raw_rows:
+            hdr_lower = [c.strip().lower() for c in raw_rows[0]]
+            has_header = 'test' in hdr_lower
+            data_rows = raw_rows[1:] if has_header else raw_rows
+            col_test = hdr_lower.index('test') if has_header and 'test' in hdr_lower else 0
+            col_group = hdr_lower.index('group') if has_header and 'group' in hdr_lower else 1
+            col_color = hdr_lower.index('color') if has_header and 'color' in hdr_lower else 2
+            col_marker = hdr_lower.index('marker') if has_header and 'marker' in hdr_lower else 3
+            col_include = hdr_lower.index('include') if has_header and 'include' in hdr_lower else 4
+
+            for r in data_rows:
+                t_val = r[col_test].strip() if len(r) > col_test else ''
+                if not t_val:
+                    continue
+                g_val = r[col_group].strip() if len(r) > col_group else ''
+                if not g_val:
+                    g_val = t_val
+                c_val = r[col_color].strip() if len(r) > col_color else ''
+                m_val = r[col_marker].strip() if len(r) > col_marker else ''
+                if not m_val:
+                    m_val = 'o'
+                inc_raw = r[col_include].strip().lower() if len(r) > col_include else '1'
+                inc_val = '0' if inc_raw in ('0', 'false', 'no', 'n', 'off') else '1'
+
+                if c_val and g_val.lower() not in group_color_map:
+                    group_color_map[g_val.lower()] = c_val
+
+                row_clean = [t_val, g_val, c_val, m_val, inc_val]
+                existing_rows.append(row_clean)
+                existing_by_test[t_val.lower()] = row_clean
+
+    updated = not file_exists
+    next_color_idx = len(group_color_map)
+
+    # Fill any blank colors in existing rows from group_color_map or palette
+    for row in existing_rows:
+        g_key = row[1].lower()
+        if not row[2]:
+            if g_key in group_color_map:
+                row[2] = group_color_map[g_key]
+            else:
+                row[2] = DEFAULT_XY_COLORS[next_color_idx % len(DEFAULT_XY_COLORS)]
+                group_color_map[g_key] = row[2]
+                next_color_idx += 1
+            updated = True
+
+    # Append any new test labels
+    for i, t_lbl in enumerate(test_labels):
+        t_clean = str(t_lbl).strip()
+        if not t_clean:
+            continue
+        if t_clean.lower() in existing_by_test:
+            continue
+        g_default = idx_to_group.get(i, t_clean)
+        g_key = g_default.lower()
+        if g_key in group_color_map:
+            color_val = group_color_map[g_key]
+        else:
+            color_val = DEFAULT_XY_COLORS[next_color_idx % len(DEFAULT_XY_COLORS)]
+            group_color_map[g_key] = color_val
+            next_color_idx += 1
+        new_row = [t_clean, g_default, color_val, 'o', '1']
+        existing_rows.append(new_row)
+        existing_by_test[t_clean.lower()] = new_row
+        updated = True
+
+    if updated:
+        parent = os.path.dirname(groups_csv_path)
+        if parent and not os.path.isdir(parent):
+            os.makedirs(parent, exist_ok=True)
+        with open(groups_csv_path, 'w', newline='', encoding='utf-8') as f:
+            writer = csv.writer(f)
+            writer.writerow(header)
+            writer.writerows(existing_rows)
+        return True
+    return False
+
+
+def load_xy_plot_groups_csv(groups_csv_path):
+    """
+    Loads XYPlotGroups.csv and returns:
+      - test_config: dict mapping test_label.lower() ->
+            {'test': str, 'group': str, 'color': str, 'marker': str, 'include': bool}
+      - group_colors: dict mapping group_name.lower() -> first non-empty color for that group
+    """
+    test_config = {}
+    group_colors = {}
+    if not groups_csv_path or not os.path.isfile(groups_csv_path):
+        return test_config, group_colors
+
+    with open(groups_csv_path, 'r', newline='', encoding='utf-8-sig') as f:
+        reader = csv.reader(f)
+        raw_rows = [r for r in reader if r and any(c.strip() for c in r)]
+
+    if not raw_rows:
+        return test_config, group_colors
+
+    hdr_lower = [c.strip().lower() for c in raw_rows[0]]
+    has_header = 'test' in hdr_lower
+    data_rows = raw_rows[1:] if has_header else raw_rows
+    col_test = hdr_lower.index('test') if has_header and 'test' in hdr_lower else 0
+    col_group = hdr_lower.index('group') if has_header and 'group' in hdr_lower else 1
+    col_color = hdr_lower.index('color') if has_header and 'color' in hdr_lower else 2
+    col_marker = hdr_lower.index('marker') if has_header and 'marker' in hdr_lower else 3
+    col_include = hdr_lower.index('include') if has_header and 'include' in hdr_lower else 4
+
+    for r in data_rows:
+        t_val = r[col_test].strip() if len(r) > col_test else ''
+        if not t_val:
+            continue
+        g_val = r[col_group].strip() if len(r) > col_group else ''
+        if not g_val:
+            g_val = t_val
+        c_val = r[col_color].strip() if len(r) > col_color else ''
+        m_val = r[col_marker].strip() if len(r) > col_marker else ''
+        if not m_val:
+            m_val = 'o'
+        inc_raw = r[col_include].strip().lower() if len(r) > col_include else '1'
+        inc_bool = inc_raw not in ('0', 'false', 'no', 'n', 'off')
+
+        if c_val and g_val.lower() not in group_colors:
+            group_colors[g_val.lower()] = c_val
+
+        test_config[t_val.lower()] = {
+            'test': t_val,
+            'group': g_val,
+            'color': c_val,
+            'marker': m_val,
+            'include': inc_bool,
+        }
+
+    return test_config, group_colors
 
 
 def get_plot_dimensions_and_font(parameterspath=None, var_name=None, plot_config=None,
