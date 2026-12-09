@@ -28,6 +28,7 @@ import easygui
 import csv
 import os
 from matplotlib.ticker import MultipleLocator
+from LEMS_EventFlags import add_event_callouts, attach_event_callout_toggle, load_event_flags
 
 
 # this plot function is called by PEMS_Plotter1.py
@@ -40,7 +41,7 @@ from matplotlib.ticker import MultipleLocator
 ##################################
 
 def PEMS_PlotTimeSeries(names, units, data, fnames, fcnames, exnames, snames, isnames, anames, cnames, mnames,
-                        nnames, tnames, sennames, opsnames, pnames, plotpath, savefig):
+                        nnames, tnames, sennames, opsnames, pnames, plotpath, savefig, eventpath=None):
     # Set the default save directory for GUI interface of matplotlib
     directory, filename = os.path.split(plotpath)
     matplotlib.rcParams['savefig.directory'] = directory
@@ -224,13 +225,21 @@ def PEMS_PlotTimeSeries(names, units, data, fnames, fcnames, exnames, snames, is
     plt.setp(ax1, ylim=ylimit)
     # Add a title to the plot
     ax1.set_title(filename)
+
+    ref_date = data['dateobjects'][0] if data.get('dateobjects') else None
+    events = load_event_flags(eventpath, reference_date=ref_date)
+    event_artists = add_event_callouts(ax1, events, start, end, visible=False)
+
     plt.savefig(savefig, bbox_inches='tight')
+    if event_artists:
+        f1.subplots_adjust(right=0.77)
+        attach_event_callout_toggle(f1, event_artists, initial_state=False, rect=[0.79, 0.08, 0.19, 0.12])
     plt.show()
 
 
 def PEMS_PlotTimeSeries_Grid(names, units, all_data, phases, fnames, fcnames, exnames, snames, isnames, anames, cnames,
                              mnames,
-                             nnames, tnames, sennames, opsnames, pnames, plotpath, savefig):
+                             nnames, tnames, sennames, opsnames, pnames, plotpath, savefig, eventpath=None):
     directory, filename = os.path.split(plotpath)
     matplotlib.rcParams['savefig.directory'] = directory
 
@@ -297,6 +306,10 @@ def PEMS_PlotTimeSeries_Grid(names, units, all_data, phases, fnames, fcnames, ex
     ylimit = (-5, 500)
 
     # EDIT: Iterate over each subplot axis, its corresponding data, and the phase name
+    ref_date = all_data[0]['dateobjects'][0] if all_data and all_data[0].get('dateobjects') else None
+    events = load_event_flags(eventpath, reference_date=ref_date)
+    event_artists = []
+
     for ax, data, phase in zip(axes, all_data, phases):
 
         plotnames = list(plotnames_master)  # copy the list for this iteration
@@ -359,6 +372,16 @@ def PEMS_PlotTimeSeries_Grid(names, units, all_data, phases, fnames, fcnames, ex
         ax.set_ylabel(unitstring)
         ax.set_title(f"Phase: {phase}")  # Subplot title
         plt.setp(ax, ylim=ylimit)
+        event_artists.extend(
+            add_event_callouts(
+                ax,
+                events,
+                phase_start,
+                data['datenumbers'][-1],
+                elapsed_hours_base=phase_start,
+                visible=False,
+            )
+        )
 
     # EDIT: Formatting the shared x-axis as linear hours instead of time
     axes[-1].set_xlabel("Hours Elapsed since start of Phase")
@@ -371,6 +394,9 @@ def PEMS_PlotTimeSeries_Grid(names, units, all_data, phases, fnames, fcnames, ex
     f1.suptitle(filename)  # Main title at the top
     plt.tight_layout()  # Ensures spacing doesn't overlap
     plt.savefig(savefig, bbox_inches='tight')
+    if event_artists:
+        f1.subplots_adjust(right=0.77)
+        attach_event_callout_toggle(f1, event_artists, initial_state=False, rect=[0.79, 0.08, 0.19, 0.10])
     plt.show()
 
 def plototherdatastreams(names, plotnames, data, scale, start, end, ax, lw, type, colors, order):

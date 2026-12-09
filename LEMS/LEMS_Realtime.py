@@ -34,6 +34,7 @@ import easygui
 from datetime import datetime as dt, timedelta
 import LEMS_DataProcessing_IO as io
 import PEMS_SubtractBkg as bkg
+from LEMS_EventFlags import add_event_callouts, attach_event_callout_toggle, load_event_flags
 
 ########### inputs (only used if this script is run as executable) #############
 #Copy and paste input paths with shown ending to run this function individually. Otherwise, use DataCruncher
@@ -704,7 +705,8 @@ def _compute_and_write_period_outputs(names, units, avgdata, outputpath, average
 def LEMS_Realtime(inputpath, energypath, gravpath, phasepath, periodpath, outputpath, averageoutputpath, savefig,
                   choice, logpath, inputmethod, fuelpath, fuelmetricpath, exactpath, scalepath, intscalepath, ascalepath, cscalepath,
                   nanopath, TEOMpath, senserionpath, OPSpath, Picopath,
-                  ucpath='', emissioninputpath='', uncertainty_template_dir=None, write_timeseries_uncertainty=False):
+                  ucpath='', emissioninputpath='', uncertainty_template_dir=None, write_timeseries_uncertainty=False,
+                  eventpath=None):
     ver = '0.0'
 
     timestampobject = dt.now()  # get timestamp from operating system for log file
@@ -877,6 +879,15 @@ def LEMS_Realtime(inputpath, energypath, gravpath, phasepath, periodpath, output
         for tick in ax.get_xticklabels():
             tick.set_rotation(30)
 
+        ref_date = data['dateobjects'][0] if data.get('dateobjects') else None
+        events = load_event_flags(eventpath, reference_date=ref_date)
+        event_artists = add_event_callouts(
+            ax, events, data['datenumbers'][0], data['datenumbers'][-1], visible=False
+        )
+        if event_artists:
+            fig.subplots_adjust(right=0.77)
+            attach_event_callout_toggle(fig, event_artists, initial_state=False, rect=[0.79, 0.12, 0.19, 0.12])
+
         ################################################################
         #Replot for new inputs
         running = 'fun'
@@ -941,6 +952,8 @@ def LEMS_Realtime(inputpath, energypath, gravpath, phasepath, periodpath, output
                 # "Confirm & Save", Cancel, or window closed
                 running = 'not fun'
                 savefigpath = savefig[:-4] + '_' + choice + '.png'
+                if hasattr(fig, '_event_callout_toggle_ax'):
+                    fig._event_callout_toggle_ax.set_visible(False)
                 plt.savefig(savefigpath, bbox_inches='tight')
                 plt.close('all')
                 plt.ioff()  # turn off interactive plot
@@ -1000,6 +1013,15 @@ def LEMS_Realtime(inputpath, energypath, gravpath, phasepath, periodpath, output
             ax.xaxis.set_major_formatter(xfmt)
             for tick in ax.get_xticklabels():
                 tick.set_rotation(30)
+
+            if events:
+                current_visible = (
+                    fig._event_callout_toggle.get_status()[0]
+                    if hasattr(fig, '_event_callout_toggle') else False
+                )
+                event_artists[:] = add_event_callouts(
+                    ax, events, data['datenumbers'][0], data['datenumbers'][-1], visible=current_visible
+                )
 
             #fig.canvas.draw()
 

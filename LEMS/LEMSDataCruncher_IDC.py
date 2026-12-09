@@ -69,6 +69,7 @@ from PEMS_PlotUncertainty import (
     has_uncertainty_columns,
 )
 from LEMS_Realtime import LEMS_Realtime
+from LEMS_EventFlags import ensure_event_flags_csv
 from LEMS_Pico import LEMS_Pico
 from LEMS_CANThermalEfficiency import LEMS_CANThermalEfficiency
 from LEMS_Adam_Scale import LEMS_Adam_Scale
@@ -243,12 +244,14 @@ while var != 'exit':
         Picopath = os.path.join(directory, testname + '_null.csv')
         plotpath = os.path.join(directory, testname + '_rawplots.csv')
         savefig = os.path.join(directory, testname + '_rawplot.png')
+        eventpath = os.path.join(directory, testname + '_EventFlags.csv')
+        ensure_event_flags_csv(eventpath)
         try:
             names, units, data, fnames, fcnames, exnames, snames, isnames, anames, cnames, mnames, nnames, tnames, sennames, opsnames, pnames, plotpath, savefig = \
                 PEMS_Plotter(inputpath, fuelpath, fuelmetricpath, exactpath, scalepath, intscalepath, ascalepath, cscalepath, mscalepath, nanopath,
                              TEOMpath, senserionpath, OPSpath, Picopath, plotpath, savefig, logpath)
             PEMS_PlotTimeSeries(names, units, data, fnames, fcnames, exnames, snames, isnames, anames, cnames, mnames, nnames, tnames, sennames, opsnames, pnames, plotpath,
-                                savefig)
+                                savefig, eventpath=eventpath)
             updatedonelist(donelist, var)
             line = '\nstep ' + var + ': ' + funs[int(var)-1] + ' done, back to main menu'
             print(line)
@@ -673,6 +676,8 @@ while var != 'exit':
         senserionpath = os.path.join(directory, testname + '_FormattedSenserionData.csv')
         OPSpath = os.path.join(directory, testname+ '_FormattedOPSData.csv')
         Picopath = os.path.join(directory, testname + '_FormattedPicoData.csv')
+        eventpath = os.path.join(directory, testname + '_EventFlags.csv')
+        ensure_event_flags_csv(eventpath)
 
         if inputmethod == '1':
             # Find what phases people want graphed
@@ -694,7 +699,8 @@ while var != 'exit':
                                   ucpath=os.path.join(directory, testname + '_UCInputs.csv'),
                                   emissioninputpath=os.path.join(directory, testname + '_EmissionInputs.csv'),
                                   uncertainty_template_dir=directory,
-                                  write_timeseries_uncertainty=write_timeseries_uncertainty)
+                                  write_timeseries_uncertainty=write_timeseries_uncertainty,
+                                  eventpath=eventpath)
                     updatedonelist(donelist, var)
                     line = '\nstep ' + var + ': ' + funs[int(var) - 1] + ' done, back to main menu'
                     print(line)
@@ -727,7 +733,8 @@ while var != 'exit':
                                       ucpath=os.path.join(directory, testname + '_UCInputs.csv'),
                                       emissioninputpath=os.path.join(directory, testname + '_EmissionInputs.csv'),
                                       uncertainty_template_dir=directory,
-                                      write_timeseries_uncertainty=write_timeseries_uncertainty)
+                                      write_timeseries_uncertainty=write_timeseries_uncertainty,
+                                      eventpath=eventpath)
                     except Exception as e:  # If error in called functions, return error but don't quit
                         line = 'Error: ' + str(e)
                         print(line)
@@ -786,6 +793,8 @@ while var != 'exit':
         senserionpath = os.path.join(directory, testname + '_FormattedSenserionData.csv')
         OPSpath = os.path.join(directory, testname+ '_FormattedOPSData.csv')
         Picopath = os.path.join(directory, testname + '_FormattedPicoData.csv')
+        eventpath = os.path.join(directory, testname + '_EventFlags.csv')
+        ensure_event_flags_csv(eventpath)
 
         try:
             for phase in choices: #for each phase selected, run through plot function
@@ -798,12 +807,12 @@ while var != 'exit':
                                      TEOMpath, senserionpath, OPSpath, Picopath, plotpath, savefig, logpath)
                     if write_timeseries_uncertainty and has_uncertainty_columns(inputpath):
                         PEMS_PlotUncertainty(names, units, data, fnames, fcnames, exnames, snames, isnames, anames, cnames, mnames, nnames, tnames,
-                                             sennames, opsnames, pnames, plotpath, savefig)
+                                             sennames, opsnames, pnames, plotpath, savefig, eventpath=eventpath)
                     else:
                         if write_timeseries_uncertainty:
                             print('No _uc columns found in ' + inputpath + '; plotting standard time series.')
                         PEMS_PlotTimeSeries(names, units, data, fnames, fcnames, exnames, snames, isnames, anames, cnames, mnames, nnames, tnames,
-                                            sennames, opsnames, pnames, plotpath, savefig)
+                                            sennames, opsnames, pnames, plotpath, savefig, eventpath=eventpath)
                     line = '\nopen' + plotpath + ', update and rerun step' + var + ' to create a new graph'
                     print(line)
                 else:
@@ -841,6 +850,8 @@ while var != 'exit':
         senserionpath = os.path.join(directory, testname + '_FormattedSenserionData.csv')
         OPSpath = os.path.join(directory, testname + '_FormattedOPSData.csv')
         Picopath = os.path.join(directory, testname + '_FormattedPicoData.csv')
+        eventpath = os.path.join(directory, testname + '_EventFlags.csv')
+        ensure_event_flags_csv(eventpath)
 
         # EDIT: Lists to store data for the grid plot
         all_phase_data = []
@@ -875,14 +886,14 @@ while var != 'exit':
                 if write_timeseries_uncertainty and all(has_uncertainty_columns(p) for p in valid_inputpaths):
                     PEMS_PlotUncertainty_Grid(names, units, all_phase_data, valid_phases, fnames, fcnames, exnames, snames,
                                               isnames, anames, cnames, mnames, nnames, tnames, sennames, opsnames, pnames,
-                                              plotpath, grid_savefig)
+                                              plotpath, grid_savefig, eventpath=eventpath)
                 else:
                     if write_timeseries_uncertainty:
                         print('No _uc columns found in one or more phase files; plotting standard time series grid.')
                     PEMS_PlotTimeSeries_Grid(names, units, all_phase_data, valid_phases, fnames, fcnames, exnames, snames,
                                              isnames,
                                              anames, cnames, mnames, nnames, tnames, sennames, opsnames, pnames,
-                                             plotpath, grid_savefig)
+                                             plotpath, grid_savefig, eventpath=eventpath)
                 print(f"\nGrid plot created: {grid_savefig}")
 
             updatedonelist(donelist, var)

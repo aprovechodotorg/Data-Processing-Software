@@ -24,6 +24,7 @@ import matplotlib.pyplot as plt
 import matplotlib.dates as mdates
 import matplotlib.colors as mcolors
 from datetime import datetime as dt
+from LEMS_EventFlags import add_event_callouts, attach_event_callout_toggle, load_event_flags
 
 
 def has_uncertainty_columns(csv_path):
@@ -206,7 +207,7 @@ def _plot_data_onto_axes(ax, plotted, scale_factors, colors, units, data,
 
 def PEMS_PlotUncertainty(names, units, data, fnames, fcnames, exnames, snames, isnames,
                          anames, cnames, mnames, nnames, tnames, sennames, opsnames,
-                         pnames, plotpath, savefig):
+                         pnames, plotpath, savefig, eventpath=None):
     """Plot time-series channels with dashed uncertainty envelopes for a single phase/test."""
     ver = '0.1'
     timestampstring = dt.now().strftime("%Y%m%d %H:%M:%S")
@@ -226,11 +227,22 @@ def PEMS_PlotUncertainty(names, units, data, fnames, fcnames, exnames, snames, i
     fig.autofmt_xdate()
     fig.tight_layout()
 
+    ref_date = data['dateobjects'][0] if data.get('dateobjects') else None
+    events = load_event_flags(eventpath, reference_date=ref_date)
+    x_nums = data.get('datenumbers', [])
+    event_artists = (
+        add_event_callouts(ax, events, x_nums[0], x_nums[-1], visible=False)
+        if x_nums else []
+    )
+
     if savefig:
         fig.savefig(savefig, dpi=200)
         print('Saved uncertainty plot to: ' + savefig)
 
     if matplotlib.get_backend().lower() != 'agg':
+        if event_artists:
+            fig.subplots_adjust(right=0.78)
+            attach_event_callout_toggle(fig, event_artists, initial_state=False, rect=[0.80, 0.12, 0.18, 0.11])
         plt.show()
     else:
         plt.close(fig)
@@ -238,7 +250,7 @@ def PEMS_PlotUncertainty(names, units, data, fnames, fcnames, exnames, snames, i
 
 def PEMS_PlotUncertainty_Grid(names, units, all_data, phases, fnames, fcnames, exnames,
                               snames, isnames, anames, cnames, mnames, nnames, tnames,
-                              sennames, opsnames, pnames, plotpath, savefig):
+                              sennames, opsnames, pnames, plotpath, savefig, eventpath=None):
     """Plot a multi-phase grid of time-series channels with dashed uncertainty envelopes."""
     ver = '0.1'
     timestampstring = dt.now().strftime("%Y%m%d %H:%M:%S")
@@ -251,6 +263,10 @@ def PEMS_PlotUncertainty_Grid(names, units, all_data, phases, fnames, fcnames, e
     n_phases = len(all_data)
     fig, axes = plt.subplots(n_phases, 1, figsize=(12, max(4, 3.5 * n_phases)), squeeze=False)
 
+    ref_date = all_data[0]['dateobjects'][0] if all_data and all_data[0].get('dateobjects') else None
+    events = load_event_flags(eventpath, reference_date=ref_date)
+    event_artists = []
+
     for idx, phase_data in enumerate(all_data):
         ax = axes[idx, 0]
         _plot_data_onto_axes(
@@ -261,6 +277,9 @@ def PEMS_PlotUncertainty_Grid(names, units, all_data, phases, fnames, fcnames, e
         phase_label = phases[idx] if idx < len(phases) else f'Phase {idx + 1}'
         ax.set_title(f'Phase: {phase_label}')
         ax.set_ylabel('Value')
+        x_nums = phase_data.get('datenumbers', [])
+        if x_nums:
+            event_artists.extend(add_event_callouts(ax, events, x_nums[0], x_nums[-1], visible=False))
 
     axes[-1, 0].set_xlabel('Time')
     fig.autofmt_xdate()
@@ -271,6 +290,9 @@ def PEMS_PlotUncertainty_Grid(names, units, all_data, phases, fnames, fcnames, e
         print('Saved uncertainty grid plot to: ' + savefig)
 
     if matplotlib.get_backend().lower() != 'agg':
+        if event_artists:
+            fig.subplots_adjust(right=0.78)
+            attach_event_callout_toggle(fig, event_artists, initial_state=False, rect=[0.80, 0.12, 0.18, 0.11])
         plt.show()
     else:
         plt.close(fig)
