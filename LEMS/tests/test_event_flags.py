@@ -29,7 +29,7 @@ class TestEventFlags(unittest.TestCase):
             self.assertTrue(os.path.isfile(csv_path))
             with open(csv_path, 'r', encoding='utf-8') as f:
                 rows = list(csv.reader(f))
-            self.assertEqual(rows, [['time', 'event_flag']])
+            self.assertEqual(rows, [['time', 'event_flag', 'event_group', 'group_color']])
 
     def test_load_event_flags_parses_mixed_formats_and_sorts(self):
         with tempfile.TemporaryDirectory() as tmpdir:
@@ -48,9 +48,82 @@ class TestEventFlags(unittest.TestCase):
 
             ref = dt(2026, 12, 9, 10, 0, 0)
             events = load_event_flags(csv_path, reference_date=ref)
-            self.assertEqual([lbl for _, _, lbl in events], ['Ignition', 'Fuel Added', 'Boil', 'Door Opened'])
+            self.assertEqual([lbl for _, _, lbl, _, _ in events], ['Ignition', 'Fuel Added', 'Boil', 'Door Opened'])
             self.assertEqual(events[0][0], dt(2026, 12, 9, 10, 3, 0))
             self.assertEqual(events[2][0], dt(2026, 12, 9, 10, 20, 30))
+            self.assertTrue(all(grp == '' and col == '' for _, _, _, grp, col in events))
+
+    def test_load_event_flags_with_header_group_colors(self):
+        with tempfile.TemporaryDirectory() as tmpdir:
+            csv_path = os.path.join(tmpdir, 'Test02_EventFlags.csv')
+            with open(csv_path, 'w', newline='', encoding='utf-8') as f:
+                writer = csv.writer(f)
+                writer.writerow(['time', 'event_flag', 'event_group', 'group_color'])
+                writer.writerow(['', '', 'bypass', 'orange'])
+                writer.writerow(['', '', 'door', 'red'])
+                writer.writerow(['', '', 'wood adjustment', 'brown'])
+                writer.writerow(['9:01:49', 'closed the door', 'door', ''])
+                writer.writerow(['9:11:06', 'closed the bypass', 'bypass', ''])
+                writer.writerow(['9:29', 'adjusted wood', 'wood adjustment', ''])
+                writer.writerow(['', '', '', ''])
+                writer.writerow(['9:47:00', 'opened door', 'Door', ''])
+                writer.writerow(['9:50', 'custom event', 'door', 'blue'])
+                writer.writerow(['9:55', 'bad color event', 'other', 'not_a_real_color'])
+
+            ref = dt(2026, 11, 23, 8, 0, 0)
+            events = load_event_flags(csv_path, reference_date=ref)
+            self.assertEqual(len(events), 6)
+            self.assertEqual(
+                [(lbl, grp, col) for _, _, lbl, grp, col in events],
+                [
+                    ('closed the door', 'door', 'red'),
+                    ('closed the bypass', 'bypass', 'orange'),
+                    ('adjusted wood', 'wood adjustment', 'brown'),
+                    ('opened door', 'Door', 'red'),
+                    ('custom event', 'door', 'blue'),
+                    ('bad color event', 'other', ''),
+                ],
+            )
+
+    def test_grouped_callouts_colors_and_per_group_toggle(self):
+        t0 = dt(2026, 11, 23, 9, 0, 0)
+        t1 = dt(2026, 11, 23, 10, 0, 0)
+        x0 = mdates.date2num(t0)
+        x1 = mdates.date2num(t1)
+
+        events = [
+            (dt(2026, 11, 23, 9, 5, 0), mdates.date2num(dt(2026, 11, 23, 9, 5, 0)), 'closed door', 'door', 'red'),
+            (dt(2026, 11, 23, 9, 15, 0), mdates.date2num(dt(2026, 11, 23, 9, 15, 0)), 'closed bypass', 'bypass', 'orange'),
+            (dt(2026, 11, 23, 9, 25, 0), mdates.date2num(dt(2026, 11, 23, 9, 25, 0)), 'note', '', ''),
+        ]
+
+        fig, ax = plt.subplots()
+        ax.plot([x0, x1], [0, 100])
+        artists = add_event_callouts(ax, events, x0, x1, visible=False)
+        self.assertEqual(len(artists), 9)
+        self.assertEqual(artists[0].get_color(), 'red')
+        self.assertEqual(artists[3].get_color(), 'orange')
+        self.assertEqual(artists[6].get_color(), '#C0392B')
+
+        check = attach_event_callout_toggle(fig, artists, initial_state=False)
+        self.assertEqual([lbl.get_text() for lbl in check.labels], ['Event Callouts', 'door', 'bypass', 'Other'])
+
+        # Toggle only 'door' ON (index 1)
+        check.set_active(1)
+        self.assertTrue(all(a.get_visible() for a in artists[0:3]))
+        self.assertTrue(all(not a.get_visible() for a in artists[3:]))
+        self.assertFalse(check.get_status()[0])
+
+        # Toggle master ON (index 0) -> turns all ON
+        check.set_active(0)
+        self.assertTrue(all(a.get_visible() for a in artists))
+        self.assertTrue(all(check.get_status()))
+
+        # Toggle master OFF (index 0) -> turns all OFF
+        check.set_active(0)
+        self.assertTrue(all(not a.get_visible() for a in artists))
+        self.assertTrue(all(not s for s in check.get_status()))
+        plt.close(fig)
 
     def test_add_callouts_hidden_by_default_and_toggleable(self):
         t0 = dt(2026, 12, 9, 10, 0, 0)

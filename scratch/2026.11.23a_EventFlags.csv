@@ -1,0 +1,16 @@
+time,event_flag,event_group,group_color
+,,bypass,orange
+,,door,red
+,,wood adjustment,brown
+9:01:49,closed the door,door,
+9:11:06,closed the bypass,bypass,
+9:18,open bypass,bypass,
+9:20,closed the bypass,bypass,
+9:22,open bypass,bypass,
+9:24,closed the bypass,bypass,
+9:29,adjusted wood,wood adjustment,
+9:37,open bypass,bypass,
+9:40,closed the bypass,bypass,
+,,,
+9:47:00,opened door,door,
+9:53,closed door,door,
