@@ -50,7 +50,7 @@ def LEMS_MT_Scale(inputpath, outputpath, outputpath_rows, logpath):
     output_file = outputpath_rows
 
     with open(input_file, "r", encoding="utf-8", errors="replace") as f:
-        data = f.read().strip()
+        data = f.read().replace("\x00", "").strip()
 
 
     # Split by two or more spaces
