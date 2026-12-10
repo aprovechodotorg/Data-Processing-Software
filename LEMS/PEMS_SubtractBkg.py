@@ -43,8 +43,9 @@ if sys.platform == 'darwin':
         pass
     try:
         import tkinter
-        _tk_root = tkinter.Tk()
-        _tk_root.withdraw()
+        if tkinter._default_root is None:
+            _tk_root = tkinter.Tk()
+            _tk_root.withdraw()
     except Exception:
         pass
 
@@ -465,260 +466,278 @@ def PEMS_SubtractBkg(inputpath,energyinputpath,ucpath,outputpath,aveoutputpath,t
         ###############################################################################################
 
         running = 'fun'
-        while (running == 'fun'):
-            # Check if plot windows are still open
-            try:
-                if not plt.fignum_exists(f1.number):
-                    line = 'Plot windows were closed. Continuing with processing.'
-                    print(line)
-                    logs.append(line)
-                    running = 'not fun'
-                    break
-                # Only check f2 if it was created
-                if create_second_figure and not plt.fignum_exists(f2.number):
-                    line = 'Plot windows were closed. Continuing with processing.'
-                    print(line)
-                    logs.append(line)
-                    running = 'not fun'
-                    break
-            except:
-                running = 'not fun'
-                break
-
-            msg1 = f"Edit phase times\n" \
-                   f"Time format = {timeunits['start_time_prebkg']}\n\n" \
-                   f"Make sure to zoom into each plot to verify that the selected period is flat\n" \
-                   f"Click OK to update bkg subtraction methods\n" \
-                   f"Click Cancel to continue without changing phase time values\n"
-            title1 = 'Edit Phase Times'
-            time_fieldNames = timenames[1:]
-            time_currentVals = [timestring[name] for name in time_fieldNames]
-
-            new_time_vals = easygui.multenterbox(msg1, title1, time_fieldNames, time_currentVals)
-
-            msg2 = f"Edit background subtraction methods\n\n" \
-                   f"Format = method,offset\n" \
-                   f"Methods: pre, post, perpoststave, prepostlin, none\n\n" \
-                   f"Pre: average of pre-background subtracted from data\n" \
-                   f"Post: average of post-background subtracted from data\n" \
-                   f"Prepoststave: average of pre and post background subtracted from data\n" \
-                   f"Prepostlin: linear fit between average pre and post background values\n" \
-                   f"None: no background subtraction applied" \
-                   f"Preferred method (if pre and post background periods are flat): PREPOSTLIN\n\n" \
-                   f"Offset: value added to data after background subtraction\n\n" \
-                   f"Click OK to update pot\n" \
-                   f"Click Cancel to exit\n"
-
-            title2 = "Edit Background Subtraction Methods"
-
-            bkg_fieldNames = channels[1:]
-            bkg_currentvals = [methods[name] + ',' + str(offsets[name]) for name in bkg_fieldNames]
-
-            new_bkg_vals = easygui.multenterbox(msg2, title2, bkg_fieldNames, bkg_currentvals)
-
-            if not new_bkg_vals:
-                running = 'not fun'
-                break
-
-            if new_time_vals != time_currentVals:
-                for n, name in enumerate(time_fieldNames):
-                    timestring[name] = new_time_vals[n]
-
-                io.write_constant_outputs(timespath, timenames, timeunits, timestring, timeunc, timeuval)
-                line = f'Updated phase times input file: {timespath}'
-                print(line)
-                logs.append(line)
-
-            if new_bkg_vals != bkg_currentvals:
-                for n, name in enumerate(bkg_fieldNames):
-                    try:
-                        spot = new_bkg_vals[n].index(',')
-                        methods[name] = new_bkg_vals[n][:spot]
-                        offsets[name] = new_bkg_vals[n][spot+1:]
-                        test = float(offsets[name])
-                    except ValueError:
-                        message = f"Background method for {name} was not entered correctly\n" \
-                                  f"Expected format: method,offset\n" \
-                                  f"The previous working methods will be shown again."
-
-                        easygui.msgbox(message, "ERROR", "OK")
-
-                        # Re-run main function to reload old values
-                        (timenames, timestring, date, datenums, sample_rate, names, data, ucinputs, timeunits,
-                         channels, methods,
-                         offsets, methodsunc, methodsuval, timeunc, timeuval, logs, bkgnames, validnames,
-                         timeobject, phases,
-                         phaseindices,
-                         phasedatenums, phasedata, phasemean, bkgvalue, data_bkg, data_new, phasedatenums,
-                         phasedata_new,
-                         phasemean_new) = run_functions(timenames, timestring, date, datenums, sample_rate,
-                                                        names, data, ucinputs,
-                                                        timeunits, channels,
-                                                        methods, offsets, methodsunc, methodsuval, timeunc,
-                                                        timeuval, logs,
-                                                        bkgnames, cycle, timespath, bkgmethodspath)
-                io.write_constant_outputs(bkgmethodspath, channels, methods, offsets, methodsunc, methodsuval)
-                line = 'Updated background subtraction methods input file: ' + bkgmethodspath
-                print(line)
-                logs.append(line)
-
-                # Convert offsets from str to float
-                for channel in channels:
-                    try:
-                        offsets[channel] = float(offsets[channel])
-                    except:
-                        pass
-
-            cycle = 1
-            (timenames, timestring, date, datenums, sample_rate, names, data, ucinputs, timeunits, channels, methods,
-             offsets, methodsunc, methodsuval, timeunc, timeuval, logs, bkgnames, validnames, timeobject, phases,
-             phaseindices,
-             phasedatenums, phasedata, phasemean, bkgvalue, data_bkg, data_new, phasedatenums, phasedata_new,
-             phasemean_new) = run_functions(timenames, timestring, date, datenums, sample_rate, names, data, ucinputs,
-                                            timeunits, channels,
-                                            methods, offsets, methodsunc, methodsuval, timeunc, timeuval, logs,
-                                            bkgnames, cycle, timespath, bkgmethodspath)
-
-            reportlogs = printBkgReport(phases, bkgnames, bkgvalue, phasemean, phasemean_new, units, methods, offsets)
-
-            ###################################################################
-
-            # update plot - reopen if closed
-            try:
-                if not plt.fignum_exists(f1.number):
-                    # Recreate first figure if it was closed
-                    f1, (ax1, ax2, ax3) = plt.subplots(3, sharex=True)
-                    line = 'Plot window was closed. Reopening...'
-                    print(line)
-                    logs.append(line)
-                    # Format the recreated figure
-                    xfmt = matplotlib.dates.DateFormatter('%H:%M:%S')
-                    ax3.xaxis.set_major_formatter(xfmt)
-                    for tick in ax3.get_xticklabels():
-                        tick.set_rotation(30)
-                    box = ax3.get_position()
-                    ax3.set_position([box.x0, box.y0, box.width * 0.85, box.height])
-                    plt.subplots_adjust(top=.95, bottom=0.1)
-
-                if create_second_figure and not plt.fignum_exists(f2.number):
-                    # Recreate second figure if it was closed
-                    f2, (ax4, ax5, ax6) = plt.subplots(3, sharex=True)
-                    line = 'Second plot window was closed. Reopening...'
-                    print(line)
-                    logs.append(line)
-                    # Format the recreated figure
-                    xfmt = matplotlib.dates.DateFormatter('%H:%M:%S')
-                    ax6.xaxis.set_major_formatter(xfmt)
-                    for tick in ax6.get_xticklabels():
-                        tick.set_rotation(30)
-                    box = ax6.get_position()
-                    ax6.set_position([box.x0, box.y0, box.width * 0.85, box.height])
-                    plt.subplots_adjust(top=.95, bottom=0.1)
-
-                # Clear existing lines on first figure only if it still exists
-                for i, ax in enumerate(f1.axes):
-                    ax.clear()
-
-                # Redraw first figure
-                for i, ax in enumerate(f1.axes):
-                    name = plotnames[i]
-                    ax.plot(data['datenumbers'], data_bkg[name], color='lavender', linewidth=lw, label='bkg_series')
-                    ax.plot(data['datenumbers'], data[name], color='silver', linewidth=lw, label='raw_data')
-                    ax.plot(data['datenumbers'], data_new[name], color='k', linewidth=lw, label='bkg_subtracted')
-                    for phase in phases:
-                        phasename = name + '_' + phase
-                        ax.plot(phasedatenums[phase], phasedata[phasename], color=colors[phase], linewidth=plw,
-                                label=phase)
-                        ax.plot([phasedatenums[phase][0], phasedatenums[phase][-1]],
-                                [phasedata[phasename][0], phasedata[phasename][-1]], color=colors[phase],
-                                linestyle='none', marker='|', markersize=msize)
-                        ax.plot([phasedatenums[phase][0], phasedatenums[phase][-1]],
-                                [phasedata[phasename][0], phasedata[phasename][-1]], color=colors[phase],
-                                linestyle='none', marker='|', markersize=msize)
-                        ax.plot(phasedatenums[phase], phasedata_new[phasename], color=colors[phase], linewidth=plw)
-                        ax.plot([phasedatenums[phase][0], phasedatenums[phase][-1]],
-                                [phasedata_new[phasename][0], phasedata_new[phasename][-1]], color=colors[phase],
-                                linestyle='none', marker='|', markersize=msize)
-                        ax.plot([phasedatenums[phase][0], phasedatenums[phase][-1]],
-                                [phasedata_new[phasename][0], phasedata_new[phasename][-1]], color=colors[phase],
-                                linestyle='none', marker='|', markersize=msize)
-                    ax.set_ylabel(units[name])
-                    ax.set_title(name)
-                    ax.grid(visible=True, which='major', axis='y')
-
-                xfmt = matplotlib.dates.DateFormatter('%H:%M:%S')
-                f1.axes[-1].xaxis.set_major_formatter(xfmt)
-                for tick in f1.axes[-1].get_xticklabels():
-                    tick.set_rotation(30)
-                ax1.legend(fontsize=10, loc='center left', bbox_to_anchor=(1, 0.5))
-                f1.savefig(savefig1, bbox_inches='tight')
-                f1.canvas.draw()
-
-                # Second figure update - only if needed
-                if create_second_figure:
-                    # Clear existing lines on second figure only if it still exists
-                    for i, ax in enumerate(f2.axes):
-                        ax.clear()
-
-                    # Redraw second figure
-                    for i, ax in enumerate(f2.axes):
-                        if i + 3 < len(plotnames):  # Check we have enough plotnames
-                            name = plotnames[i + 3]
-                            ax.plot(data['datenumbers'], data_bkg[name], color='lavender', linewidth=lw,
-                                    label='bkg_series')
-                            ax.plot(data['datenumbers'], data[name], color='silver', linewidth=lw, label='raw_data')
-                            ax.plot(data['datenumbers'], data_new[name], color='k', linewidth=lw,
-                                    label='bkg_subtracted')
-                            for phase in phases:
-                                phasename = name + '_' + phase
-                                ax.plot(phasedatenums[phase], phasedata[phasename], color=colors[phase], linewidth=plw,
-                                        label=phase)
-                                ax.plot([phasedatenums[phase][0], phasedatenums[phase][-1]],
-                                        [phasedata[phasename][0], phasedata[phasename][-1]], color=colors[phase],
-                                        linestyle='none', marker='|', markersize=msize)
-                                ax.plot([phasedatenums[phase][0], phasedatenums[phase][-1]],
-                                        [phasedata[phasename][0], phasedata[phasename][-1]], color=colors[phase],
-                                        linestyle='none', marker='|', markersize=msize)
-                                ax.plot(phasedatenums[phase], phasedata_new[phasename], color=colors[phase],
-                                        linewidth=plw)
-                                ax.plot([phasedatenums[phase][0], phasedatenums[phase][-1]],
-                                        [phasedata_new[phasename][0], phasedata_new[phasename][-1]],
-                                        color=colors[phase], linestyle='none', marker='|', markersize=msize)
-                                ax.plot([phasedatenums[phase][0], phasedatenums[phase][-1]],
-                                        [phasedata_new[phasename][0], phasedata_new[phasename][-1]],
-                                        color=colors[phase], linestyle='none', marker='|', markersize=msize)
-                            ax.set_ylabel(units[name])
-                            ax.set_title(name)
-                            ax.grid(visible=True, which='major', axis='y')
-
-                    xfmt = matplotlib.dates.DateFormatter('%H:%M:%S')
-                    f2.axes[-1].xaxis.set_major_formatter(xfmt)
-                    for tick in f2.axes[-1].get_xticklabels():
-                        tick.set_rotation(30)
-                    ax4.legend(fontsize=10, loc='center left', bbox_to_anchor=(1, 0.5))
-                    f2.savefig(savefig2, bbox_inches='tight')
-                    f2.canvas.draw()
-
-                plt.show()
-
-            except (ValueError, RuntimeError, AttributeError, KeyError) as e:
-                line = f'Error updating plots: {str(e)}. Attempting to reopen plots...'
-                print(line)
-                logs.append(line)
-
-                # Try to recreate both plots
+        try:
+            while (running == 'fun'):
+                # Check if plot windows are still open
                 try:
                     if not plt.fignum_exists(f1.number):
-                        f1, (ax1, ax2, ax3) = plt.subplots(3, sharex=True)
+                        line = 'Plot windows were closed. Continuing with processing.'
+                        print(line)
+                        logs.append(line)
+                        running = 'not fun'
+                        break
+                    # Only check f2 if it was created
                     if create_second_figure and not plt.fignum_exists(f2.number):
-                        f2, (ax4, ax5, ax6) = plt.subplots(3, sharex=True)
-                    plt.show()
+                        line = 'Plot windows were closed. Continuing with processing.'
+                        print(line)
+                        logs.append(line)
+                        running = 'not fun'
+                        break
                 except:
-                    line = 'Could not reopen plot windows. Continuing to final processing.'
-                    print(line)
-                    logs.append(line)
                     running = 'not fun'
                     break
+
+                msg1 = f"Edit phase times\n" \
+                       f"Time format = {timeunits['start_time_prebkg']}\n\n" \
+                       f"Make sure to zoom into each plot to verify that the selected period is flat\n" \
+                       f"Click OK to update bkg subtraction methods\n" \
+                       f"Click Cancel to continue without changing phase time values\n"
+                title1 = 'Edit Phase Times'
+                time_fieldNames = timenames[1:]
+                time_currentVals = [timestring[name] for name in time_fieldNames]
+
+                new_time_vals = easygui.multenterbox(msg1, title1, time_fieldNames, time_currentVals)
+
+                msg2 = f"Edit background subtraction methods\n\n" \
+                       f"Format = method,offset\n" \
+                       f"Methods: pre, post, perpoststave, prepostlin, none\n\n" \
+                       f"Pre: average of pre-background subtracted from data\n" \
+                       f"Post: average of post-background subtracted from data\n" \
+                       f"Prepoststave: average of pre and post background subtracted from data\n" \
+                       f"Prepostlin: linear fit between average pre and post background values\n" \
+                       f"None: no background subtraction applied" \
+                       f"Preferred method (if pre and post background periods are flat): PREPOSTLIN\n\n" \
+                       f"Offset: value added to data after background subtraction\n\n" \
+                       f"Click OK to update pot\n" \
+                       f"Click Cancel to exit\n"
+
+                title2 = "Edit Background Subtraction Methods"
+
+                bkg_fieldNames = channels[1:]
+                bkg_currentvals = [methods[name] + ',' + str(offsets[name]) for name in bkg_fieldNames]
+
+                new_bkg_vals = easygui.multenterbox(msg2, title2, bkg_fieldNames, bkg_currentvals)
+
+                if not new_bkg_vals:
+                    running = 'not fun'
+                    break
+
+                if new_time_vals and new_time_vals != time_currentVals:
+                    for n, name in enumerate(time_fieldNames):
+                        timestring[name] = new_time_vals[n]
+
+                    io.write_constant_outputs(timespath, timenames, timeunits, timestring, timeunc, timeuval)
+                    line = f'Updated phase times input file: {timespath}'
+                    print(line)
+                    logs.append(line)
+
+                if new_bkg_vals != bkg_currentvals:
+                    for n, name in enumerate(bkg_fieldNames):
+                        try:
+                            spot = new_bkg_vals[n].index(',')
+                            methods[name] = new_bkg_vals[n][:spot]
+                            offsets[name] = new_bkg_vals[n][spot+1:]
+                            test = float(offsets[name])
+                        except ValueError:
+                            message = f"Background method for {name} was not entered correctly\n" \
+                                      f"Expected format: method,offset\n" \
+                                      f"The previous working methods will be shown again."
+
+                            easygui.msgbox(message, "ERROR", "OK")
+
+                            # Re-run main function to reload old values
+                            (timenames, timestring, date, datenums, sample_rate, names, data, ucinputs, timeunits,
+                             channels, methods,
+                             offsets, methodsunc, methodsuval, timeunc, timeuval, logs, bkgnames, validnames,
+                             timeobject, phases,
+                             phaseindices,
+                             phasedatenums, phasedata, phasemean, bkgvalue, data_bkg, data_new, phasedatenums,
+                             phasedata_new,
+                             phasemean_new) = run_functions(timenames, timestring, date, datenums, sample_rate,
+                                                            names, data, ucinputs,
+                                                            timeunits, channels,
+                                                            methods, offsets, methodsunc, methodsuval, timeunc,
+                                                            timeuval, logs,
+                                                            bkgnames, cycle, timespath, bkgmethodspath)
+                    io.write_constant_outputs(bkgmethodspath, channels, methods, offsets, methodsunc, methodsuval)
+                    line = 'Updated background subtraction methods input file: ' + bkgmethodspath
+                    print(line)
+                    logs.append(line)
+
+                    # Convert offsets from str to float
+                    for channel in channels:
+                        try:
+                            offsets[channel] = float(offsets[channel])
+                        except:
+                            pass
+
+                cycle = 1
+                (timenames, timestring, date, datenums, sample_rate, names, data, ucinputs, timeunits, channels, methods,
+                 offsets, methodsunc, methodsuval, timeunc, timeuval, logs, bkgnames, validnames, timeobject, phases,
+                 phaseindices,
+                 phasedatenums, phasedata, phasemean, bkgvalue, data_bkg, data_new, phasedatenums, phasedata_new,
+                 phasemean_new) = run_functions(timenames, timestring, date, datenums, sample_rate, names, data, ucinputs,
+                                                timeunits, channels,
+                                                methods, offsets, methodsunc, methodsuval, timeunc, timeuval, logs,
+                                                bkgnames, cycle, timespath, bkgmethodspath)
+
+                reportlogs = printBkgReport(phases, bkgnames, bkgvalue, phasemean, phasemean_new, units, methods, offsets)
+
+                ###################################################################
+
+                # update plot - reopen if closed
+                try:
+                    if not plt.fignum_exists(f1.number):
+                        # Recreate first figure if it was closed
+                        f1, (ax1, ax2, ax3) = plt.subplots(3, sharex=True)
+                        line = 'Plot window was closed. Reopening...'
+                        print(line)
+                        logs.append(line)
+                        # Format the recreated figure
+                        xfmt = matplotlib.dates.DateFormatter('%H:%M:%S')
+                        ax3.xaxis.set_major_formatter(xfmt)
+                        for tick in ax3.get_xticklabels():
+                            tick.set_rotation(30)
+                        box = ax3.get_position()
+                        ax3.set_position([box.x0, box.y0, box.width * 0.85, box.height])
+                        plt.subplots_adjust(top=.95, bottom=0.1)
+
+                    if create_second_figure and not plt.fignum_exists(f2.number):
+                        # Recreate second figure if it was closed
+                        f2, (ax4, ax5, ax6) = plt.subplots(3, sharex=True)
+                        line = 'Second plot window was closed. Reopening...'
+                        print(line)
+                        logs.append(line)
+                        # Format the recreated figure
+                        xfmt = matplotlib.dates.DateFormatter('%H:%M:%S')
+                        ax6.xaxis.set_major_formatter(xfmt)
+                        for tick in ax6.get_xticklabels():
+                            tick.set_rotation(30)
+                        box = ax6.get_position()
+                        ax6.set_position([box.x0, box.y0, box.width * 0.85, box.height])
+                        plt.subplots_adjust(top=.95, bottom=0.1)
+
+                    # Clear existing lines on first figure only if it still exists
+                    for i, ax in enumerate(f1.axes):
+                        ax.clear()
+
+                    # Redraw first figure
+                    for i, ax in enumerate(f1.axes):
+                        name = plotnames[i]
+                        ax.plot(data['datenumbers'], data_bkg[name], color='lavender', linewidth=lw, label='bkg_series')
+                        ax.plot(data['datenumbers'], data[name], color='silver', linewidth=lw, label='raw_data')
+                        ax.plot(data['datenumbers'], data_new[name], color='k', linewidth=lw, label='bkg_subtracted')
+                        for phase in phases:
+                            phasename = name + '_' + phase
+                            ax.plot(phasedatenums[phase], phasedata[phasename], color=colors[phase], linewidth=plw,
+                                    label=phase)
+                            ax.plot([phasedatenums[phase][0], phasedatenums[phase][-1]],
+                                    [phasedata[phasename][0], phasedata[phasename][-1]], color=colors[phase],
+                                    linestyle='none', marker='|', markersize=msize)
+                            ax.plot([phasedatenums[phase][0], phasedatenums[phase][-1]],
+                                    [phasedata[phasename][0], phasedata[phasename][-1]], color=colors[phase],
+                                    linestyle='none', marker='|', markersize=msize)
+                            ax.plot(phasedatenums[phase], phasedata_new[phasename], color=colors[phase], linewidth=plw)
+                            ax.plot([phasedatenums[phase][0], phasedatenums[phase][-1]],
+                                    [phasedata_new[phasename][0], phasedata_new[phasename][-1]], color=colors[phase],
+                                    linestyle='none', marker='|', markersize=msize)
+                            ax.plot([phasedatenums[phase][0], phasedatenums[phase][-1]],
+                                    [phasedata_new[phasename][0], phasedata_new[phasename][-1]], color=colors[phase],
+                                    linestyle='none', marker='|', markersize=msize)
+                        ax.set_ylabel(units[name])
+                        ax.set_title(name)
+                        ax.grid(visible=True, which='major', axis='y')
+
+                    xfmt = matplotlib.dates.DateFormatter('%H:%M:%S')
+                    f1.axes[-1].xaxis.set_major_formatter(xfmt)
+                    for tick in f1.axes[-1].get_xticklabels():
+                        tick.set_rotation(30)
+                    ax1.legend(fontsize=10, loc='center left', bbox_to_anchor=(1, 0.5))
+                    f1.savefig(savefig1, bbox_inches='tight')
+                    f1.canvas.draw()
+
+                    # Second figure update - only if needed
+                    if create_second_figure:
+                        # Clear existing lines on second figure only if it still exists
+                        for i, ax in enumerate(f2.axes):
+                            ax.clear()
+
+                        # Redraw second figure
+                        for i, ax in enumerate(f2.axes):
+                            if i + 3 < len(plotnames):  # Check we have enough plotnames
+                                name = plotnames[i + 3]
+                                ax.plot(data['datenumbers'], data_bkg[name], color='lavender', linewidth=lw,
+                                        label='bkg_series')
+                                ax.plot(data['datenumbers'], data[name], color='silver', linewidth=lw, label='raw_data')
+                                ax.plot(data['datenumbers'], data_new[name], color='k', linewidth=lw,
+                                        label='bkg_subtracted')
+                                for phase in phases:
+                                    phasename = name + '_' + phase
+                                    ax.plot(phasedatenums[phase], phasedata[phasename], color=colors[phase], linewidth=plw,
+                                            label=phase)
+                                    ax.plot([phasedatenums[phase][0], phasedatenums[phase][-1]],
+                                            [phasedata[phasename][0], phasedata[phasename][-1]], color=colors[phase],
+                                            linestyle='none', marker='|', markersize=msize)
+                                    ax.plot([phasedatenums[phase][0], phasedatenums[phase][-1]],
+                                            [phasedata[phasename][0], phasedata[phasename][-1]], color=colors[phase],
+                                            linestyle='none', marker='|', markersize=msize)
+                                    ax.plot(phasedatenums[phase], phasedata_new[phasename], color=colors[phase],
+                                            linewidth=plw)
+                                    ax.plot([phasedatenums[phase][0], phasedatenums[phase][-1]],
+                                            [phasedata_new[phasename][0], phasedata_new[phasename][-1]],
+                                            color=colors[phase], linestyle='none', marker='|', markersize=msize)
+                                    ax.plot([phasedatenums[phase][0], phasedatenums[phase][-1]],
+                                            [phasedata_new[phasename][0], phasedata_new[phasename][-1]],
+                                            color=colors[phase], linestyle='none', marker='|', markersize=msize)
+                                ax.set_ylabel(units[name])
+                                ax.set_title(name)
+                                ax.grid(visible=True, which='major', axis='y')
+
+                        xfmt = matplotlib.dates.DateFormatter('%H:%M:%S')
+                        f2.axes[-1].xaxis.set_major_formatter(xfmt)
+                        for tick in f2.axes[-1].get_xticklabels():
+                            tick.set_rotation(30)
+                        ax4.legend(fontsize=10, loc='center left', bbox_to_anchor=(1, 0.5))
+                        f2.savefig(savefig2, bbox_inches='tight')
+                        f2.canvas.draw()
+
+                    plt.show()
+
+                except (ValueError, RuntimeError, AttributeError, KeyError) as e:
+                    line = f'Error updating plots: {str(e)}. Attempting to reopen plots...'
+                    print(line)
+                    logs.append(line)
+
+                    # Try to recreate both plots
+                    try:
+                        if not plt.fignum_exists(f1.number):
+                            f1, (ax1, ax2, ax3) = plt.subplots(3, sharex=True)
+                        if create_second_figure and not plt.fignum_exists(f2.number):
+                            f2, (ax4, ax5, ax6) = plt.subplots(3, sharex=True)
+                        plt.show()
+                    except:
+                        line = 'Could not reopen plot windows. Continuing to final processing.'
+                        print(line)
+                        logs.append(line)
+                        running = 'not fun'
+                        break
+            try:
+                if plt.fignum_exists(f1.number):
+                    f1.savefig(savefig1, bbox_inches='tight')
+                if create_second_figure and plt.fignum_exists(f2.number):
+                    f2.savefig(savefig2, bbox_inches='tight')
+            except Exception:
+                pass
+        finally:
+            plt.close('all')
+            plt.ioff()
+            try:
+                import tkinter
+                if tkinter._default_root is not None:
+                    tkinter._default_root.update_idletasks()
+                    tkinter._default_root.update()
+            except Exception:
+                pass
 
     elif inputmethod == '2':
         reportlogs = []
