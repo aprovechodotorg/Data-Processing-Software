@@ -235,6 +235,11 @@ def PEMS_PlotUncertainty(names, units, data, fnames, fcnames, exnames, snames, i
         if x_nums else []
     )
 
+    if event_artists:
+        handles, labels = ax.get_legend_handles_labels()
+        if handles:
+            ax.legend(fontsize=8, loc='best')
+
     if savefig:
         fig.savefig(savefig, dpi=200)
         print('Saved uncertainty plot to: ' + savefig)
@@ -279,11 +284,21 @@ def PEMS_PlotUncertainty_Grid(names, units, all_data, phases, fnames, fcnames, e
         ax.set_ylabel('Value')
         x_nums = phase_data.get('datenumbers', [])
         if x_nums:
-            event_artists.extend(add_event_callouts(ax, events, x_nums[0], x_nums[-1], visible=False))
+            phase_artists = add_event_callouts(ax, events, x_nums[0], x_nums[-1], visible=False)
+            event_artists.extend(phase_artists)
+            if phase_artists:
+                handles, labels = ax.get_legend_handles_labels()
+                if handles:
+                    ax.legend(fontsize=8, loc='best')
 
     axes[-1, 0].set_xlabel('Time')
     fig.autofmt_xdate()
     fig.tight_layout()
+
+    if event_artists:
+        handles, labels = ax.get_legend_handles_labels()
+        if handles:
+            ax.legend(fontsize=8, loc='best')
 
     if savefig:
         fig.savefig(savefig, dpi=200)

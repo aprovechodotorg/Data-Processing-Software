@@ -220,15 +220,15 @@ def PEMS_PlotTimeSeries(names, units, data, fnames, fcnames, exnames, snames, is
 
     for tick in ax.get_xticklabels():
         tick.set_rotation(30)
+    ref_date = data['dateobjects'][0] if data.get('dateobjects') else None
+    events = load_event_flags(eventpath, reference_date=ref_date)
+    event_artists = add_event_callouts(ax1, events, start, end, visible=False)
+
     ax1.legend(fontsize=10, loc='center left', bbox_to_anchor=(1, 0.5), )  # Put a legend to the right of ax1
     #plt.yticks(range(0, 500, 20))
     plt.setp(ax1, ylim=ylimit)
     # Add a title to the plot
     ax1.set_title(filename)
-
-    ref_date = data['dateobjects'][0] if data.get('dateobjects') else None
-    events = load_event_flags(eventpath, reference_date=ref_date)
-    event_artists = add_event_callouts(ax1, events, start, end, visible=False)
 
     plt.savefig(savefig, bbox_inches='tight')
     if event_artists:

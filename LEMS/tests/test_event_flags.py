@@ -104,9 +104,11 @@ class TestEventFlags(unittest.TestCase):
         self.assertEqual(artists[0].get_color(), 'red')
         self.assertEqual(artists[3].get_color(), 'orange')
         self.assertEqual(artists[6].get_color(), '#C0392B')
+        _, legend_labels = ax.get_legend_handles_labels()
+        self.assertEqual(legend_labels, ['Event Flag: door', 'Event Flag: bypass', 'Event Flags'])
 
         check = attach_event_callout_toggle(fig, artists, initial_state=False)
-        self.assertEqual([lbl.get_text() for lbl in check.labels], ['Event Callouts', 'door', 'bypass', 'Other'])
+        self.assertEqual([lbl.get_text() for lbl in check.labels], ['Event Flags', 'door', 'bypass', 'Other'])
 
         # Toggle only 'door' ON (index 1)
         check.set_active(1)

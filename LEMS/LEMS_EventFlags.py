@@ -184,6 +184,7 @@ def add_event_callouts(ax, events, x_start, x_end, elapsed_hours_base=None, visi
     last_x_for_tier = [-1e9] * len(tiers)
     artists = []
     eps = 1e-9
+    seen_legend_labels = set()
 
     for idx, event in enumerate(events):
         if len(event) >= 5:
@@ -212,6 +213,9 @@ def add_event_callouts(ax, events, x_start, x_end, elapsed_hours_base=None, visi
         y_frac = tiers[tier_idx]
 
         edge_color, text_color, face_color = _resolve_event_palette(group_color)
+        legend_label = f"Event Flag: {event_group}" if event_group else "Event Flags"
+        line_label = legend_label if legend_label not in seen_legend_labels else None
+        seen_legend_labels.add(legend_label)
 
         line = ax.axvline(
             x_val,
@@ -221,6 +225,7 @@ def add_event_callouts(ax, events, x_start, x_end, elapsed_hours_base=None, visi
             alpha=0.8,
             zorder=6,
             visible=visible,
+            label=line_label,
         )
         dot = ax.scatter(
             [x_val],
@@ -293,11 +298,11 @@ def attach_event_callout_toggle(fig, event_artists, initial_state=False, rect=No
         if has_ungrouped:
             group_keys.append('Other')
             group_color_map['Other'] = _DEFAULT_EDGE_COLOR
-        labels = ['Event Callouts'] + group_keys
+        labels = ['Event Flags'] + group_keys
         rect[3] = min(0.55, max(rect[3], 0.042 * len(labels) + 0.025))
     else:
         group_keys = []
-        labels = ['Event Callouts']
+        labels = ['Event Flags']
 
     check_ax = fig.add_axes(rect)
     check_ax.set_facecolor('#F4F6F7')
@@ -332,7 +337,7 @@ def attach_event_callout_toggle(fig, event_artists, initial_state=False, rect=No
             return
 
         statuses = list(check.get_status())
-        if clicked_label == 'Event Callouts':
+        if clicked_label == 'Event Flags':
             master_state = statuses[0]
             syncing[0] = True
             try:

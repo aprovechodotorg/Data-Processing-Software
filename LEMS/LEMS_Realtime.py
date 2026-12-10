@@ -885,6 +885,7 @@ def LEMS_Realtime(inputpath, energypath, gravpath, phasepath, periodpath, output
             ax, events, data['datenumbers'][0], data['datenumbers'][-1], visible=False
         )
         if event_artists:
+            ax.legend()
             fig.subplots_adjust(right=0.77)
             attach_event_callout_toggle(fig, event_artists, initial_state=False, rect=[0.79, 0.12, 0.19, 0.12])
 
@@ -1022,6 +1023,8 @@ def LEMS_Realtime(inputpath, energypath, gravpath, phasepath, periodpath, output
                 event_artists[:] = add_event_callouts(
                     ax, events, data['datenumbers'][0], data['datenumbers'][-1], visible=current_visible
                 )
+                if event_artists:
+                    ax.legend()
 
             #fig.canvas.draw()
 
