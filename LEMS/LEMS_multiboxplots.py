@@ -38,6 +38,7 @@ from LEMS_PairsPlotHelper import (
     has_pair_header_titles,
     load_step22_pair_diffs,
     draw_pair_percent_diffs,
+    attach_hover_labels,
     merge_lp_cut_data_for_group,
     enable_dual_axis_keyboard_zoom,
     find_template_file,
@@ -84,6 +85,54 @@ def _compute_box_averages(plot_data):
     return avgs
 
 
+def _format_box_hover_text(group_name, vals, metric_name="", unit_str="", diffs_for_idx=None):
+    sorted_v = sorted(vals)
+    n = len(sorted_v)
+    mean_v = sum(sorted_v) / n
+    mid = n // 2
+    median_v = sorted_v[mid] if n % 2 == 1 else (sorted_v[mid - 1] + sorted_v[mid]) / 2.0
+    u_str = f" {unit_str}".rstrip() if unit_str else ""
+    header = f"{group_name} ({metric_name})" if metric_name else str(group_name)
+    lines = [
+        header,
+        f"Mean: {mean_v:.4g}{u_str} | Median: {median_v:.4g}{u_str}",
+        f"Range: {sorted_v[0]:.4g} – {sorted_v[-1]:.4g}{u_str} (N={n})",
+    ]
+    if diffs_for_idx:
+        for d in diffs_for_idx:
+            pct = d.get('pct')
+            if pct is not None:
+                pct_str = f"{int(round(pct))}%" if abs(pct - round(pct)) < 0.05 else f"{pct:.1f}%"
+                init_lbl = d.get('init_label', d.get('init_code', 'Base'))
+                ci_str = ""
+                if d.get('low') is not None and d.get('high') is not None:
+                    ci_str = f" [95% CI: {d['low']:+.1f}% to {d['high']:+.1f}%]"
+                lines.append(f"% Diff vs {init_lbl}: {pct_str}{ci_str}")
+    return "\n".join(lines)
+
+
+def _add_boxplot_hover_targets(ax, plot_data, positions, plot_tests, metric_name="", unit_str="", diffs_by_final_idx=None):
+    hover_items = []
+    for i, grp in enumerate(plot_data):
+        if not grp:
+            continue
+        sorted_v = sorted(grp)
+        n = len(sorted_v)
+        mean_v = sum(sorted_v) / n
+        mid = n // 2
+        median_v = sorted_v[mid] if n % 2 == 1 else (sorted_v[mid - 1] + sorted_v[mid]) / 2.0
+        q1_v = sorted_v[n // 4]
+        q3_v = sorted_v[(3 * n) // 4] if n > 1 else sorted_v[-1]
+        y_pts = [q1_v, median_v, mean_v, q3_v]
+        x_pts = [positions[i]] * len(y_pts)
+        group_name = plot_tests[i] if i < len(plot_tests) else f"Group {i + 1}"
+        diffs_for_idx = diffs_by_final_idx.get(i) if diffs_by_final_idx else None
+        text = _format_box_hover_text(group_name, sorted_v, metric_name=metric_name, unit_str=unit_str, diffs_for_idx=diffs_for_idx)
+        sc = ax.scatter(x_pts, y_pts, s=260, alpha=0.0, zorder=20)
+        hover_items.append((sc, [text] * len(y_pts), ""))
+    return hover_items
+
+
 def _render_and_save_single_boxplot(plot_data, plot_tests, y_label, pair_groups, plot_filepath, logs,
                                     diffs_by_final_idx=None, show_diff_badge=False,
                                     figsize=None, font_size=None, identifier='name'):
@@ -125,6 +174,12 @@ def _render_and_save_single_boxplot(plot_data, plot_tests, y_label, pair_groups,
     ]
     legend_y = 1.22 if has_pair_header_titles(pair_groups) else 1.12
     ax.legend(handles=legend_elements, loc='upper left', bbox_to_anchor=(0.0, legend_y), ncol=2, framealpha=0.8, fontsize=tick_font)
+
+    hover_items = _add_boxplot_hover_targets(
+        ax, plot_data, list(range(1, num_tests + 1)), plot_tests,
+        diffs_by_final_idx=diffs_by_final_idx
+    )
+    attach_hover_labels(fig, hover_items)
 
     configure_figure_save_defaults(fig, plot_filepath)
     plt.savefig(plot_filepath, bbox_inches='tight')
@@ -236,6 +291,17 @@ def _render_and_save_dual_boxplot(plot_data_l, plot_data_r, plot_tests, y_label_
     ]
     legend_y = 1.25 if has_pair_header_titles(pair_groups) else 1.15
     ax1.legend(handles=legend_elements, loc='upper left', bbox_to_anchor=(0.0, legend_y), ncol=4, framealpha=0.8, fontsize=tick_font)
+
+    hover_items = []
+    hover_items.extend(_add_boxplot_hover_targets(
+        ax1, plot_data_l, pos_left, plot_tests,
+        metric_name=name_left, diffs_by_final_idx=diffs_by_final_idx_left
+    ))
+    hover_items.extend(_add_boxplot_hover_targets(
+        ax2, plot_data_r, pos_right, plot_tests,
+        metric_name=name_right, diffs_by_final_idx=diffs_by_final_idx_right
+    ))
+    attach_hover_labels(fig, hover_items)
 
     enable_dual_axis_keyboard_zoom(fig, ax1, ax2)
     configure_figure_save_defaults(fig, plot_filepath)

@@ -238,6 +238,9 @@ def apply_pair_shading(ax, pair_groups, x_offset=1, num_tests=None, shade_color=
 
     trans = matplotlib.transforms.blended_transform_factory(ax.transData, ax.transAxes)
 
+    ax._pair_shading_spans = []
+    ax._pair_shading_dividers = []
+
     for g_idx, group in enumerate(explicit_groups):
         start_idx = group['start']
         end_idx = group['end']
@@ -249,11 +252,13 @@ def apply_pair_shading(ax, pair_groups, x_offset=1, num_tests=None, shade_color=
 
         # Alternating shading
         if g_idx % 2 == 0:
-            ax.axvspan(x_left, x_right, facecolor=shade_color, edgecolor='none', zorder=0)
+            span_art = ax.axvspan(x_left, x_right, facecolor=shade_color, edgecolor='none', zorder=0)
+            ax._pair_shading_spans.append((span_art, x_left, x_right, shade_color))
 
         # Vertical divider between groups or between shaded groups and ungrouped tests
         if g_idx < len(explicit_groups) - 1 or end_idx < num_tests - 1:
-            ax.axvline(x=x_right, color='#d0d0d0', linestyle='-', linewidth=1.0, zorder=1)
+            div_art = ax.axvline(x=x_right, color='#d0d0d0', linestyle='-', linewidth=1.0, zorder=1)
+            ax._pair_shading_dividers.append((div_art, x_right))
 
         # Top header box with group / pair name
         if show_titles and group_name:
@@ -2578,7 +2583,11 @@ def attach_hover_labels(fig, hover_items):
                             else:
                                 lines.append(str(info))
 
-                    tooltip_text = "\n---\n".join(lines) if len(lines) > 1 else (lines[0] if lines else "")
+                    dedup_lines = []
+                    for ln in lines:
+                        if ln not in dedup_lines:
+                            dedup_lines.append(ln)
+                    tooltip_text = "\n---\n".join(dedup_lines) if len(dedup_lines) > 1 else (dedup_lines[0] if dedup_lines else "")
                     current_annot.set_text(tooltip_text)
 
                     # Adjust offset so tooltip stays inside visible axes
@@ -2637,6 +2646,32 @@ def enable_dual_axis_keyboard_zoom(fig, ax1, ax2, initial_active='right'):
     # Transparent background patches so switching z-orders doesn't mask either axis
     ax1.patch.set_visible(False)
     ax2.patch.set_visible(False)
+
+    # Move pair shading spans and dividers onto a dedicated background twin axes (zorder=1)
+    # so raising ax1 above ax2 (pressing '1') never covers right-axis (ax2) data.
+    shading_spans = getattr(ax1, '_pair_shading_spans', None) or []
+    shading_dividers = getattr(ax1, '_pair_shading_dividers', None) or []
+    if shading_spans or shading_dividers:
+        ax_bg = ax1.twinx()
+        ax_bg.set_zorder(1)
+        ax_bg.set_axis_off()
+        ax_bg.set_navigate(False)
+        ax_bg.patch.set_visible(False)
+        for span_art, xl, xr, fc in shading_spans:
+            try:
+                span_art.remove()
+            except Exception:
+                pass
+            ax_bg.axvspan(xl, xr, facecolor=fc, edgecolor='none', zorder=0)
+        for div_art, xr in shading_dividers:
+            try:
+                div_art.remove()
+            except Exception:
+                pass
+            ax_bg.axvline(x=xr, color='#d0d0d0', linestyle='-', linewidth=1.0, zorder=1)
+        ax1._pair_shading_spans = []
+        ax1._pair_shading_dividers = []
+        fig._pair_shading_bg_ax = ax_bg
 
     badge_style = dict(boxstyle='round,pad=0.35', lw=1.0, alpha=0.92)
 

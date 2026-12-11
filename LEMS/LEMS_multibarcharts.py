@@ -37,6 +37,7 @@ from LEMS_PairsPlotHelper import (
     has_pair_header_titles,
     load_step22_pair_diffs,
     draw_pair_percent_diffs,
+    attach_hover_labels,
     merge_lp_cut_data_for_group,
     enable_dual_axis_keyboard_zoom,
     find_template_file,
@@ -67,6 +68,45 @@ def _get_converted_bar_data(raw_data, raw_conf, src_unit, tgt_unit):
         except:
             confidence.append(0.0)
     return selected_data, confidence
+
+
+def _add_bar_hover_targets(ax, plot_data, plot_conf, positions, plot_tests, metric_name="", diffs_by_final_idx=None):
+    import math
+    hover_items = []
+    for i, val in enumerate(plot_data):
+        try:
+            vf = float(val)
+            if math.isnan(vf) or math.isinf(vf):
+                continue
+        except (ValueError, TypeError):
+            continue
+        conf_v = plot_conf[i] if plot_conf and i < len(plot_conf) else 0.0
+        try:
+            cf = float(conf_v)
+            if math.isnan(cf) or math.isinf(cf):
+                cf = 0.0
+        except (ValueError, TypeError):
+            cf = 0.0
+        group_name = plot_tests[i] if i < len(plot_tests) else f"Group {i + 1}"
+        header = f"{group_name} ({metric_name})" if metric_name else str(group_name)
+        val_line = f"Mean: {vf:.4g} ± {cf:.4g}" if cf > 0 else f"Mean: {vf:.4g}"
+        lines = [header, val_line]
+        if diffs_by_final_idx and i in diffs_by_final_idx:
+            for d in diffs_by_final_idx[i]:
+                pct = d.get('pct')
+                if pct is not None:
+                    pct_str = f"{int(round(pct))}%" if abs(pct - round(pct)) < 0.05 else f"{pct:.1f}%"
+                    init_lbl = d.get('init_label', d.get('init_code', 'Base'))
+                    ci_str = ""
+                    if d.get('low') is not None and d.get('high') is not None:
+                        ci_str = f" [95% CI: {d['low']:+.1f}% to {d['high']:+.1f}%]"
+                    lines.append(f"% Diff vs {init_lbl}: {pct_str}{ci_str}")
+        text = "\n".join(lines)
+        y_pts = [vf, vf * 0.5]
+        x_pts = [positions[i]] * len(y_pts)
+        sc = ax.scatter(x_pts, y_pts, s=260, alpha=0.0, zorder=20)
+        hover_items.append((sc, [text] * len(y_pts), ""))
+    return hover_items
 
 
 def _render_and_save_single_barchart(plot_data, plot_conf, plot_tests, y_label, pair_groups, plot_filepath, logs,
@@ -102,6 +142,12 @@ def _render_and_save_single_barchart(plot_data, plot_conf, plot_tests, y_label, 
         ax.set_xticklabels(plot_tests, rotation=45, ha='right', fontsize=tick_font)
         plt.tight_layout()
     ax.tick_params(axis='both', which='major', labelsize=tick_font)
+
+    hover_items = _add_bar_hover_targets(
+        ax, plot_data, plot_conf, list(range(num_tests)), plot_tests,
+        diffs_by_final_idx=diffs_by_final_idx
+    )
+    attach_hover_labels(fig, hover_items)
 
     configure_figure_save_defaults(fig, plot_filepath)
     plt.savefig(plot_filepath, bbox_inches='tight')
@@ -182,7 +228,24 @@ def _render_and_save_dual_barchart(plot_data_l, plot_conf_l, plot_data_r, plot_c
     legend_y = 1.25 if has_pair_header_titles(pair_groups) else 1.15
     ax1.legend(handles=legend_elements, loc='upper left', bbox_to_anchor=(0.0, legend_y), ncol=2, framealpha=0.8, fontsize=tick_font)
 
+    hover_items = []
+    hover_items.extend(_add_bar_hover_targets(
+        ax1, plot_data_l, plot_conf_l, pos_left, plot_tests,
+        metric_name=name_left, diffs_by_final_idx=diffs_by_final_idx_left
+    ))
+    hover_items.extend(_add_bar_hover_targets(
+        ax2, plot_data_r, plot_conf_r, pos_right, plot_tests,
+        metric_name=name_right, diffs_by_final_idx=diffs_by_final_idx_right
+    ))
+    attach_hover_labels(fig, hover_items)
+
     enable_dual_axis_keyboard_zoom(fig, ax1, ax2)
+    hover_items = _add_bar_hover_targets(
+        ax, plot_data, plot_conf, list(range(num_tests)), plot_tests,
+        diffs_by_final_idx=diffs_by_final_idx
+    )
+    attach_hover_labels(fig, hover_items)
+
     configure_figure_save_defaults(fig, plot_filepath)
     plt.savefig(plot_filepath, bbox_inches='tight')
     plt.show()
