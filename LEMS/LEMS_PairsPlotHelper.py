@@ -3268,6 +3268,13 @@ def load_step22_pair_diffs(folder_path, variable_name, pair_groups=None, test_av
                 target_norm = variable_name.strip().lower()
                 target_clean = target_norm.split('(')[0].strip()
 
+                suffixes = ('_l1', '_hp', '_mp', '_lp', '_l5', '_full')
+                t_suffix = next((s for s in suffixes if target_clean.endswith(s)), '')
+                t_base = target_clean[:-len(t_suffix)] if t_suffix else target_clean
+
+                exact_row = None
+                fuzzy_row = None
+
                 for row in reader[1:]:
                     if not row or len(row) < 2:
                         continue
@@ -3278,101 +3285,102 @@ def load_step22_pair_diffs(folder_path, variable_name, pair_groups=None, test_av
                     var_cell_norm = var_cell.lower()
                     var_cell_clean = var_cell_norm.split('(')[0].strip()
 
-                    suffixes = ('_l1', '_hp', '_mp', '_lp', '_l5', '_full')
-                    v_base = var_cell_clean
-                    t_base = target_clean
-                    for s in suffixes:
-                        if v_base.endswith(s):
-                            v_base = v_base[:-len(s)]
-                        if t_base.endswith(s):
-                            t_base = t_base[:-len(s)]
-
-                    is_match = (
-                        var_cell_norm == target_norm or
-                        var_cell_clean == target_clean or
-                        v_base == t_base or
-                        target_norm.startswith(var_cell_clean) or
-                        var_cell_clean.startswith(target_clean)
-                    )
-
-                    if is_match:
-                        found_in_step22 = True
-                        for pkey, cols in pair_col_map.items():
-                            pct_col = cols.get('pct_col')
-                            pct_val = None
-                            if pct_col is not None and pct_col < len(row):
-                                pct_str = row[pct_col].strip()
-                                try:
-                                    pct_val = float(pct_str)
-                                except (ValueError, TypeError):
-                                    pct_val = None
-
-                            high_val = None
-                            high_col = cols.get('high_col')
-                            if high_col is not None and high_col < len(row):
-                                try:
-                                    high_val = float(row[high_col].strip())
-                                except (ValueError, TypeError):
-                                    pass
-
-                            low_val = None
-                            low_col = cols.get('low_col')
-                            if low_col is not None and low_col < len(row):
-                                try:
-                                    low_val = float(row[low_col].strip())
-                                except (ValueError, TypeError):
-                                    pass
-
-                            clean_k = pkey.lstrip('dD')
-                            parts = clean_k.split('/')
-                            if len(parts) == 2:
-                                init_code, final_code = parts[0].strip(), parts[1].strip()
-                                init_idx = None
-                                final_idx = None
-
-                                # Priority 1: explicit pair_groups passed from caller (handles remapped/partial-pair indices)
-                                if explicit_pair_groups:
-                                    matched_explicit = False
-                                    for g in explicit_pair_groups:
-                                        gk = (g.get('data_key', '') or g.get('name', '')).lstrip('dD')
-                                        if gk == clean_k:
-                                            init_idx = g['indices'][0]
-                                            final_idx = g['indices'][1]
-                                            matched_explicit = True
-                                            break
-                                    if not matched_explicit:
-                                        continue
-                                else:
-                                    # Priority 2: resolved pair_key_to_indices from sequential CSV parse
-                                    if clean_k in pair_key_to_indices:
-                                        init_idx, final_idx = pair_key_to_indices[clean_k]
-                                    elif pkey in pair_key_to_indices:
-                                        init_idx, final_idx = pair_key_to_indices[pkey]
-
-                                    # Priority 3: fallback to key_to_idx
-                                    if init_idx is None:
-                                        init_idx = key_to_idx.get(init_code)
-                                    if final_idx is None:
-                                        final_idx = key_to_idx.get(final_code)
-
-                                if init_idx is not None and final_idx is not None:
-                                    diff_info = {
-                                        'pair_key': pkey,
-                                        'init_code': init_code,
-                                        'final_code': final_code,
-                                        'init_idx': init_idx,
-                                        'final_idx': final_idx,
-                                        'init_label': (test_labels[init_idx] if test_labels and init_idx < len(test_labels)
-                                                       else idx_to_name.get(init_idx, code_to_name.get(init_code, init_code))),
-                                        'final_label': (test_labels[final_idx] if test_labels and final_idx < len(test_labels)
-                                                        else idx_to_name.get(final_idx, code_to_name.get(final_code, final_code))),
-                                        'pct': pct_val,
-                                        'high': high_val,
-                                        'low': low_val,
-                                    }
-                                    all_diffs.append(diff_info)
-                                    diffs_by_final_idx.setdefault(final_idx, []).append(diff_info)
+                    if var_cell_norm == target_norm or var_cell_clean == target_clean:
+                        exact_row = row
                         break
+
+                    if fuzzy_row is None:
+                        v_suffix = next((s for s in suffixes if var_cell_clean.endswith(s)), '')
+                        # Never cross-match conflicting phase suffixes (e.g. _l1/_hp vs _lp)
+                        if t_suffix and v_suffix and t_suffix != v_suffix:
+                            continue
+                        v_base = var_cell_clean[:-len(v_suffix)] if v_suffix else var_cell_clean
+                        if (
+                            v_base == t_base or
+                            target_norm.startswith(var_cell_clean) or
+                            var_cell_clean.startswith(target_clean)
+                        ):
+                            fuzzy_row = row
+
+                matched_row = exact_row if exact_row is not None else fuzzy_row
+                if matched_row is not None:
+                    row = matched_row
+                    found_in_step22 = True
+                    for pkey, cols in pair_col_map.items():
+                        pct_col = cols.get('pct_col')
+                        pct_val = None
+                        if pct_col is not None and pct_col < len(row):
+                            pct_str = row[pct_col].strip()
+                            try:
+                                pct_val = float(pct_str)
+                            except (ValueError, TypeError):
+                                pct_val = None
+
+                        high_val = None
+                        high_col = cols.get('high_col')
+                        if high_col is not None and high_col < len(row):
+                            try:
+                                high_val = float(row[high_col].strip())
+                            except (ValueError, TypeError):
+                                pass
+
+                        low_val = None
+                        low_col = cols.get('low_col')
+                        if low_col is not None and low_col < len(row):
+                            try:
+                                low_val = float(row[low_col].strip())
+                            except (ValueError, TypeError):
+                                pass
+
+                        clean_k = pkey.lstrip('dD')
+                        parts = clean_k.split('/')
+                        if len(parts) == 2:
+                            init_code, final_code = parts[0].strip(), parts[1].strip()
+                            init_idx = None
+                            final_idx = None
+
+                            # Priority 1: explicit pair_groups passed from caller (handles remapped/partial-pair indices)
+                            if explicit_pair_groups:
+                                matched_explicit = False
+                                for g in explicit_pair_groups:
+                                    gk = (g.get('data_key', '') or g.get('name', '')).lstrip('dD')
+                                    if gk == clean_k:
+                                        init_idx = g['indices'][0]
+                                        final_idx = g['indices'][1]
+                                        matched_explicit = True
+                                        break
+                                if not matched_explicit:
+                                    continue
+                            else:
+                                # Priority 2: resolved pair_key_to_indices from sequential CSV parse
+                                if clean_k in pair_key_to_indices:
+                                    init_idx, final_idx = pair_key_to_indices[clean_k]
+                                elif pkey in pair_key_to_indices:
+                                    init_idx, final_idx = pair_key_to_indices[pkey]
+
+                                # Priority 3: fallback to key_to_idx
+                                if init_idx is None:
+                                    init_idx = key_to_idx.get(init_code)
+                                if final_idx is None:
+                                    final_idx = key_to_idx.get(final_code)
+
+                            if init_idx is not None and final_idx is not None:
+                                diff_info = {
+                                    'pair_key': pkey,
+                                    'init_code': init_code,
+                                    'final_code': final_code,
+                                    'init_idx': init_idx,
+                                    'final_idx': final_idx,
+                                    'init_label': (test_labels[init_idx] if test_labels and init_idx < len(test_labels)
+                                                   else idx_to_name.get(init_idx, code_to_name.get(init_code, init_code))),
+                                    'final_label': (test_labels[final_idx] if test_labels and final_idx < len(test_labels)
+                                                    else idx_to_name.get(final_idx, code_to_name.get(final_code, final_code))),
+                                    'pct': pct_val,
+                                    'high': high_val,
+                                    'low': low_val,
+                                }
+                                all_diffs.append(diff_info)
+                                diffs_by_final_idx.setdefault(final_idx, []).append(diff_info)
         except Exception as e:
             print(f"Notice: Failed reading Step 22 pair differences from {step22_path}: {e}")
 
