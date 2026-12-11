@@ -2510,6 +2510,7 @@ def attach_hover_labels(fig, hover_items):
             zorder=1000,
         )
         annot.set_visible(False)
+        exclude_artist_from_save(fig, annot)
         ax_annot_map[ax] = annot
 
     def on_hover(event):
