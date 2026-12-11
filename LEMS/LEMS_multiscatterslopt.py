@@ -39,6 +39,8 @@ from LEMS_PairsPlotHelper import (
     attach_hover_labels,
     merge_lp_cut_data_for_group,
     get_sorted_group_indices,
+    get_sorted_indices_with_pairs,
+    has_pair_header_titles,
     compute_gradient_range,
     enable_dual_axis_keyboard_zoom,
     load_step22_pair_diffs,
@@ -283,7 +285,8 @@ def _render_and_save_scatter(points_per_group, test_labels, unit_str, y_label, p
         ax.set_xticks(range(1, len(test_labels) + 1))
         ax.set_xticklabels(display_labels, rotation=45, ha='right', fontsize=tick_font)
         apply_pair_shading(ax, pair_groups, x_offset=1, num_tests=len(test_labels))
-        plt.subplots_adjust(bottom=0.25, top=0.90, left=0.1, right=0.95)
+        top_margin = 0.82 if has_pair_header_titles(pair_groups) else 0.90
+        plt.subplots_adjust(bottom=0.25, top=top_margin, left=0.1, right=0.95)
     else:
         ax.set_xticks(range(1, len(test_labels) + 1))
         ax.set_xticklabels(test_labels, rotation=45, ha='right', fontsize=tick_font)
@@ -448,7 +451,8 @@ def _render_and_save_dual_scatter(points_left, points_right, test_labels, unit_l
         ax1.set_xticks(range(1, num_tests + 1))
         ax1.set_xticklabels(display_labels, rotation=45, ha='right', fontsize=tick_font)
         apply_pair_shading(ax1, pair_groups, x_offset=1, num_tests=num_tests)
-        plt.subplots_adjust(bottom=0.25, top=0.88, left=0.1, right=0.90)
+        top_margin = 0.80 if has_pair_header_titles(pair_groups) else 0.88
+        plt.subplots_adjust(bottom=0.25, top=top_margin, left=0.1, right=0.90)
     else:
         ax1.set_xticks(range(1, num_tests + 1))
         ax1.set_xticklabels(test_labels, rotation=45, ha='right', fontsize=tick_font)
@@ -465,7 +469,8 @@ def _render_and_save_dual_scatter(points_left, points_right, test_labels, unit_l
         Line2D([0], [0], marker='s', color='w', label=right_label, markerfacecolor='#2ca02c' if use_gradient else '#ff7f0e', markeredgecolor='#333333' if use_gradient else 'none', markersize=8),
         Line2D([0], [0], color='#d62728', lw=2, linestyle='--', label=f"{name_right} Avg"),
     ]
-    ax1.legend(handles=legend_elements, loc='upper left', bbox_to_anchor=(0.0, 1.15), ncol=4, framealpha=0.8, fontsize=max(6, font_size - 2))
+    legend_y = 1.25 if has_pair_header_titles(pair_groups) else 1.15
+    ax1.legend(handles=legend_elements, loc='upper left', bbox_to_anchor=(0.0, legend_y), ncol=4, framealpha=0.8, fontsize=max(6, font_size - 2))
 
     attach_hover_labels(fig, hover_items)
 
@@ -647,26 +652,35 @@ def LEMS_multiscaterplots(inputpath, parameterspath, savefigpath, logpath, label
             plot_tests = resolve_l3_labels(folder_path, inputpath=inputpath, identifier=plot_ident, fallback_labels=test, pair_groups=pair_groups)
             plot_points = list(points_per_group)
 
-            var_sort = cfg.get('sort', '') or sort_orders.get(selected_variable, '')
+            var_sort = cfg['sort'] if 'sort' in cfg else sort_orders.get(selected_variable, '')
             is_smallest = var_sort.strip().lower() in ('smallest', 'small', 'asc', 'ascending')
+            series_vals = [p[0] for p in plot_points]
+            sorted_indices, remapped_pair_groups, sort_mode = get_sorted_indices_with_pairs(
+                series_vals, sort_order=var_sort, pair_groups=pair_groups, inputpaths=inputpath
+            )
+            plot_pair_groups = remapped_pair_groups
 
-            if pair_groups and is_smallest:
+            if sort_mode == 'full_pairs' and is_smallest:
                 line = f"Notice: Sorting is not available in pairs mode for '{var_key_clean}'; preserving pair group order."
                 print(line)
                 logs.append(line)
-            elif not pair_groups and is_smallest:
-                series_vals = [p[0] for p in plot_points]
-                sorted_indices = get_sorted_group_indices(series_vals, sort_order=var_sort, pair_groups=pair_groups)
-                plot_tests = [plot_tests[i] for i in sorted_indices]
-                plot_points = [plot_points[i] for i in sorted_indices]
-                line = f"Sorted test groups for '{var_key_clean}' from smallest to largest (left to right)."
-                print(line)
-                logs.append(line)
+            elif sort_mode in ('plain', 'partial_pairs'):
+                if sorted_indices != list(range(len(plot_tests))):
+                    plot_tests = [plot_tests[i] for i in sorted_indices]
+                    plot_points = [plot_points[i] for i in sorted_indices]
+                if sort_mode == 'partial_pairs' and is_smallest:
+                    line = f"Pinned pair group(s) on the left and sorted remaining test groups for '{var_key_clean}' from smallest to largest."
+                    print(line)
+                    logs.append(line)
+                elif sort_mode == 'plain' and is_smallest:
+                    line = f"Sorted test groups for '{var_key_clean}' from smallest to largest (left to right)."
+                    print(line)
+                    logs.append(line)
 
             t_avgs = _compute_group_averages(plot_points)
-            diffs_by_final_idx, _ = load_step22_pair_diffs(folder_path, lookup_var, pair_groups=pair_groups, test_averages=t_avgs, test_labels=plot_tests)
+            diffs_by_final_idx, _ = load_step22_pair_diffs(folder_path, lookup_var, pair_groups=plot_pair_groups, test_averages=t_avgs, test_labels=plot_tests)
             show_diff_badge = cfg.get('pct_diff', False)
-            _render_and_save_scatter(plot_points, plot_tests, unit_str, y_label, pair_groups, plot_filepath, logs,
+            _render_and_save_scatter(plot_points, plot_tests, unit_str, y_label, plot_pair_groups, plot_filepath, logs,
                                      diffs_by_final_idx=diffs_by_final_idx, show_diff_badge=show_diff_badge,
                                      figsize=cfg.get('figsize'), font_size=cfg.get('font_size'),
                                      identifier=plot_ident)
@@ -762,30 +776,39 @@ def LEMS_multiscaterplots(inputpath, parameterspath, savefigpath, logpath, label
             var_sort = cfg.get('sort', '')
             sort_metric = cfg.get('sort_var', '')
             is_smallest = var_sort.strip().lower() in ('smallest', 'small', 'asc', 'ascending')
+            target_points = plot_points_r if sort_metric in (var_right, lookup_var_r) else plot_points_l
+            series_vals = [p[0] for p in target_points]
+            sorted_indices, remapped_pair_groups, sort_mode = get_sorted_indices_with_pairs(
+                series_vals, sort_order=var_sort, pair_groups=pair_groups, inputpaths=inputpath
+            )
+            plot_pair_groups = remapped_pair_groups
 
-            if pair_groups and is_smallest:
+            if sort_mode == 'full_pairs' and is_smallest:
                 line = f"Notice: Sorting is not available in pairs mode for Plot {cfg.get('plot_num', '')}; preserving pair group order."
                 print(line)
                 logs.append(line)
-            elif not pair_groups and is_smallest:
-                target_points = plot_points_r if sort_metric in (var_right, lookup_var_r) else plot_points_l
-                series_vals = [p[0] for p in target_points]
-                sorted_indices = get_sorted_group_indices(series_vals, sort_order=var_sort, pair_groups=pair_groups)
-                plot_tests = [plot_tests[i] for i in sorted_indices]
-                plot_points_l = [plot_points_l[i] for i in sorted_indices]
-                plot_points_r = [plot_points_r[i] for i in sorted_indices]
-                line = f"Sorted test groups for Plot {cfg.get('plot_num', '')} by '{sort_metric}' from smallest to largest (left to right)."
-                print(line)
-                logs.append(line)
+            elif sort_mode in ('plain', 'partial_pairs'):
+                if sorted_indices != list(range(len(plot_tests))):
+                    plot_tests = [plot_tests[i] for i in sorted_indices]
+                    plot_points_l = [plot_points_l[i] for i in sorted_indices]
+                    plot_points_r = [plot_points_r[i] for i in sorted_indices]
+                if sort_mode == 'partial_pairs' and is_smallest:
+                    line = f"Pinned pair group(s) on the left and sorted remaining test groups for Plot {cfg.get('plot_num', '')} by '{sort_metric}' from smallest to largest."
+                    print(line)
+                    logs.append(line)
+                elif sort_mode == 'plain' and is_smallest:
+                    line = f"Sorted test groups for Plot {cfg.get('plot_num', '')} by '{sort_metric}' from smallest to largest (left to right)."
+                    print(line)
+                    logs.append(line)
 
             notice = f"Generating dual Y-axis plot (Plot {cfg.get('plot_num', '')}): '{var_left_clean}' (Left) vs '{var_right_clean}' (Right)..."
             print(notice)
             logs.append(notice)
 
             t_avgs_l = _compute_group_averages(plot_points_l)
-            diffs_l, _ = load_step22_pair_diffs(folder_path, lookup_var_l, pair_groups=pair_groups, test_averages=t_avgs_l, test_labels=plot_tests)
+            diffs_l, _ = load_step22_pair_diffs(folder_path, lookup_var_l, pair_groups=plot_pair_groups, test_averages=t_avgs_l, test_labels=plot_tests)
             t_avgs_r = _compute_group_averages(plot_points_r)
-            diffs_r, _ = load_step22_pair_diffs(folder_path, lookup_var_r, pair_groups=pair_groups, test_averages=t_avgs_r, test_labels=plot_tests)
+            diffs_r, _ = load_step22_pair_diffs(folder_path, lookup_var_r, pair_groups=plot_pair_groups, test_averages=t_avgs_r, test_labels=plot_tests)
 
             show_diff_badge_l = cfg.get('pct_diff_left', False)
             show_diff_badge_r = cfg.get('pct_diff_right', False)
@@ -796,7 +819,7 @@ def LEMS_multiscaterplots(inputpath, parameterspath, savefigpath, logpath, label
 
             _render_and_save_dual_scatter(
                 plot_points_l, plot_points_r, plot_tests, unit_str_l, unit_str_r,
-                y_label_l, y_label_r, pair_groups, plot_filepath, logs,
+                y_label_l, y_label_r, plot_pair_groups, plot_filepath, logs,
                 name_left, name_right,
                 gradient_right=cfg.get('gradient_right'),
                 outlier_right=cfg.get('outlier_right'),
@@ -836,26 +859,35 @@ def LEMS_multiscaterplots(inputpath, parameterspath, savefigpath, logpath, label
         sort_b = sort_orders.get(var_b, '').strip()
         pair_sort = sort_a if sort_a.lower() in ('smallest', 'small', 'asc', 'ascending') else sort_b
         is_smallest = pair_sort.lower() in ('smallest', 'small', 'asc', 'ascending')
+        series_vals = [p[0] for p in plot_points]
+        sorted_indices, remapped_pair_groups, sort_mode = get_sorted_indices_with_pairs(
+            series_vals, sort_order=pair_sort, pair_groups=pair_groups, inputpaths=inputpath
+        )
+        plot_pair_groups = remapped_pair_groups
 
-        if pair_groups and is_smallest:
+        if sort_mode == 'full_pairs' and is_smallest:
             line = f"Notice: Sorting is not available in pairs mode for combined plot '{plot_identifier}'; preserving pair group order."
             print(line)
             logs.append(line)
-        elif not pair_groups and is_smallest:
-            series_vals = [p[0] for p in plot_points]
-            sorted_indices = get_sorted_group_indices(series_vals, sort_order=pair_sort, pair_groups=pair_groups)
-            plot_tests = [plot_tests[i] for i in sorted_indices]
-            plot_points = [plot_points[i] for i in sorted_indices]
-            line = f"Sorted test groups for combined plot '{plot_identifier}' from smallest to largest (left to right)."
-            print(line)
-            logs.append(line)
+        elif sort_mode in ('plain', 'partial_pairs'):
+            if sorted_indices != list(range(len(plot_tests))):
+                plot_tests = [plot_tests[i] for i in sorted_indices]
+                plot_points = [plot_points[i] for i in sorted_indices]
+            if sort_mode == 'partial_pairs' and is_smallest:
+                line = f"Pinned pair group(s) on the left and sorted remaining test groups for combined plot '{plot_identifier}' from smallest to largest."
+                print(line)
+                logs.append(line)
+            elif sort_mode == 'plain' and is_smallest:
+                line = f"Sorted test groups for combined plot '{plot_identifier}' from smallest to largest (left to right)."
+                print(line)
+                logs.append(line)
 
         out_file = f"{base_savefigpath}_{plot_identifier}.png"
         t_avgs = _compute_group_averages(plot_points)
-        diffs_by_final_idx, _ = load_step22_pair_diffs(folder_path, var_a, pair_groups=pair_groups, test_averages=t_avgs, test_labels=plot_tests)
+        diffs_by_final_idx, _ = load_step22_pair_diffs(folder_path, var_a, pair_groups=plot_pair_groups, test_averages=t_avgs, test_labels=plot_tests)
         show_diff_badge = pct_diff_flags.get(var_a, False) or pct_diff_flags.get(var_b, False)
         equiv_figsize, equiv_font = get_plot_dimensions_and_font(parameterspath, var_name=var_a)
-        _render_and_save_scatter(plot_points, plot_tests, unit_str, y_label, pair_groups, out_file, logs,
+        _render_and_save_scatter(plot_points, plot_tests, unit_str, y_label, plot_pair_groups, out_file, logs,
                                  diffs_by_final_idx=diffs_by_final_idx, show_diff_badge=show_diff_badge,
                                  figsize=equiv_figsize, font_size=equiv_font,
                                  identifier=plot_ident)

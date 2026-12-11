@@ -1,0 +1,19 @@
+Name,Group,test_code,data_key,path
+Baseline,,"SCD-S, Baseline",3B,/Volumes/sam mac stove data/DOE Data/lab tests/baseline tests sopo/Princess/Princess IDC/Princess Baseline/UnFormattedDataL2.csv
+Automated,,"SCD-S, Automated",3R2,/Volumes/sam mac stove data/DOE Data/lab tests/retrofit test/princess sidedraft all/princess chimney control/UnFormattedDataL2.csv
+"Staged CrossDraft, S",Cross Draft,,d3B/3R2,
+Baseline,,"SCD-L, Baseline",4B,/Volumes/sam mac stove data/DOE Data/lab tests/dauntless/Dauntless Baseline/UnFormattedDataL2.csv
+Automated,,"SCD-L, Automated",4R,/Volumes/sam mac stove data/DOE Data/lab tests/dauntless/Dauntless insulated 2ft insulated chimney/UnFormattedDataL2.csv
+"Staged CrossDraft, L",Cross Draft,,d4B/4R,
+Baseline,,"SFA, Baseline",2B,/Volumes/sam mac stove data/DOE Data/lab tests/baseline tests sopo/2469E/2469E ARC dev natural draft/UnFormattedDataL2.csv
+Automated,,"SFA, Automated",2R,/Volumes/sam mac stove data/DOE Data/lab tests/retrofit test/2469e retro auto control/2469e auto control at ARC/USStove Auto-Control/UnFormattedDataL2.csv
+Staged Forced Air,,,d2B/2R,
+Baseline,,"BA, Baseline",1B,/Volumes/sam mac stove data/DOE Data/lab tests/VG2020/vg2020 baseline/VG2020 Dry Doug Fir/UnFormattedDataL2.csv
+Automated,,"BA-FD, Automated",1R2,/Volumes/sam mac stove data/DOE Data/lab tests/VG2020/VG2020 Fan + AD/UnFormattedDataL2.csv
+Boosted Autodamper,,,d1B/1R2,
+Baseline,,"BC, Baseline",5B,"/Volumes/sam mac stove data/DOE Data/lab tests/Sirocco 30/Sirocco baseline/baseline, staged/sirocco baseline dry fir/UnFormattedDataL2.csv"
+Automated,,"BC, Automated",5R1,/Volumes/sam mac stove data/DOE Data/lab tests/Sirocco 30/Sirocco 12 mm holes/UnFormattedDataL2.csv
+Boosted Catalytic,,,d5B/5R1,
+Baseline,,"BA, Baseline",1B,/Volumes/sam mac stove data/DOE Data/lab tests/VG2020/vg2020 baseline/VG2020 Dry Doug Fir/UnFormattedDataL2.csv
+Automated,,"BA-ND, Automated",1R1,/Volumes/sam mac stove data/DOE Data/lab tests/VG2020/VG2020 Auto Damper/VG2020 Auto Damper LP/UnFormattedDataL2.csv
+Autodamper,,,d1B/1R1,

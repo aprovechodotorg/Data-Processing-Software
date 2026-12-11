@@ -33,6 +33,10 @@ from LEMS_PairsPlotHelper import (
     get_y_axis_label,
     convert_value,
     get_sorted_group_indices,
+    get_sorted_indices_with_pairs,
+    has_pair_header_titles,
+    load_step22_pair_diffs,
+    draw_pair_percent_diffs,
     merge_lp_cut_data_for_group,
     enable_dual_axis_keyboard_zoom,
     find_template_file,
@@ -66,6 +70,7 @@ def _get_converted_bar_data(raw_data, raw_conf, src_unit, tgt_unit):
 
 
 def _render_and_save_single_barchart(plot_data, plot_conf, plot_tests, y_label, pair_groups, plot_filepath, logs,
+                                     diffs_by_final_idx=None, show_diff_badge=False,
                                      figsize=None, font_size=None, identifier='name'):
     if figsize is None:
         figsize = (DEFAULT_PLOT_WIDTH, DEFAULT_PLOT_HEIGHT)
@@ -79,6 +84,9 @@ def _render_and_save_single_barchart(plot_data, plot_conf, plot_tests, y_label, 
     except:
         ax.bar(range(num_tests), plot_data, color='#1f77b4', width=0.4)
 
+    if diffs_by_final_idx and show_diff_badge:
+        draw_pair_percent_diffs(ax, diffs_by_final_idx, plot_data, x_offset=0)
+
     ax.set_ylabel(y_label, fontsize=font_size)
     ax.set_xlabel('Test Codes' if identifier == 'code' else 'Test Names', fontsize=font_size)
     tick_font = max(6, font_size - 2)
@@ -87,7 +95,8 @@ def _render_and_save_single_barchart(plot_data, plot_conf, plot_tests, y_label, 
         ax.set_xticks(range(num_tests))
         ax.set_xticklabels(display_labels, rotation=45, ha='right', fontsize=tick_font)
         apply_pair_shading(ax, pair_groups, x_offset=0, num_tests=num_tests)
-        plt.subplots_adjust(top=0.90, bottom=0.25)
+        top_margin = 0.82 if has_pair_header_titles(pair_groups) else 0.90
+        plt.subplots_adjust(top=top_margin, bottom=0.25)
     else:
         ax.set_xticks(range(num_tests))
         ax.set_xticklabels(plot_tests, rotation=45, ha='right', fontsize=tick_font)
@@ -107,6 +116,8 @@ def _render_and_save_single_barchart(plot_data, plot_conf, plot_tests, y_label, 
 def _render_and_save_dual_barchart(plot_data_l, plot_conf_l, plot_data_r, plot_conf_r, plot_tests,
                                     y_label_l, y_label_r, name_left, name_right,
                                     pair_groups, plot_filepath, logs,
+                                    diffs_by_final_idx_left=None, diffs_by_final_idx_right=None,
+                                    show_diff_badge_left=False, show_diff_badge_right=False,
                                     figsize=None, font_size=None, identifier='name'):
     if figsize is None:
         figsize = (DEFAULT_PLOT_WIDTH, DEFAULT_PLOT_HEIGHT)
@@ -131,6 +142,13 @@ def _render_and_save_dual_barchart(plot_data_l, plot_conf_l, plot_data_r, plot_c
     except:
         ax2.bar(pos_right, plot_data_r, width=0.35, color='#ff7f0e')
 
+    if diffs_by_final_idx_left and show_diff_badge_left:
+        draw_pair_percent_diffs(ax1, diffs_by_final_idx_left, plot_data_l, x_offset=0, x_delta=-0.18,
+                                text_color='#1f77b4', box_edge_color='#1f77b4', fontsize=7.5)
+    if diffs_by_final_idx_right and show_diff_badge_right:
+        draw_pair_percent_diffs(ax2, diffs_by_final_idx_right, plot_data_r, x_offset=0, x_delta=+0.18,
+                                text_color='#d62728', box_edge_color='#ff7f0e', fontsize=7.5)
+
     tick_font = max(6, font_size - 2)
     ax1.set_ylabel(y_label_l, color='#1f77b4', fontweight='bold', fontsize=font_size)
     ax1.tick_params(axis='y', labelcolor='#1f77b4', labelsize=tick_font)
@@ -147,7 +165,8 @@ def _render_and_save_dual_barchart(plot_data_l, plot_conf_l, plot_data_r, plot_c
         ax1.set_xticks(range(num_tests))
         ax1.set_xticklabels(display_labels, rotation=45, ha='right', fontsize=tick_font)
         apply_pair_shading(ax1, pair_groups, x_offset=0, num_tests=num_tests)
-        plt.subplots_adjust(top=0.88, bottom=0.25, left=0.1, right=0.90)
+        top_margin = 0.80 if has_pair_header_titles(pair_groups) else 0.88
+        plt.subplots_adjust(top=top_margin, bottom=0.25, left=0.1, right=0.90)
     else:
         ax1.set_xticks(range(num_tests))
         ax1.set_xticklabels(plot_tests, rotation=45, ha='right', fontsize=tick_font)
@@ -160,7 +179,8 @@ def _render_and_save_dual_barchart(plot_data_l, plot_conf_l, plot_data_r, plot_c
         Patch(facecolor='#1f77b4', label=f"{name_left} (Left)"),
         Patch(facecolor='#ff7f0e', label=f"{name_right} (Right)")
     ]
-    ax1.legend(handles=legend_elements, loc='upper left', bbox_to_anchor=(0.0, 1.15), ncol=2, framealpha=0.8, fontsize=tick_font)
+    legend_y = 1.25 if has_pair_header_titles(pair_groups) else 1.15
+    ax1.legend(handles=legend_elements, loc='upper left', bbox_to_anchor=(0.0, legend_y), ncol=2, framealpha=0.8, fontsize=tick_font)
 
     enable_dual_axis_keyboard_zoom(fig, ax1, ax2)
     configure_figure_save_defaults(fig, plot_filepath)
@@ -275,9 +295,9 @@ def LEMS_multibarcharts(inputpath, parameterspath, savefigpath, logpath, labels=
     print(line)
     logs.append(line)
 
-    # Load plot selection, display names, target units, structured plot configs, and sort orders
-    plotnames, display_names, target_units, plot_configs, sort_orders = load_plot_selection_csv(
-        parameterspath, return_plot_configs=True, return_sort=True
+    # Load plot selection, display names, target units, structured plot configs, sort orders, and % diff flags
+    plotnames, display_names, target_units, plot_configs, sort_orders, pct_diff_flags = load_plot_selection_csv(
+        parameterspath, return_plot_configs=True, return_sort=True, return_pct_diff=True
     )
 
     base_savefigpath = savefigpath
@@ -310,24 +330,36 @@ def LEMS_multibarcharts(inputpath, parameterspath, savefigpath, logpath, labels=
             plot_ident = cfg.get('identifier') or get_plot_identifier(parameterspath, var_name=selected_variable, default='name')
             plot_tests = resolve_l3_labels(folder_path, inputpath=inputpath, identifier=plot_ident, fallback_labels=test, pair_groups=pair_groups)
 
-            var_sort = cfg.get('sort', '') or sort_orders.get(selected_variable, '')
+            var_sort = cfg['sort'] if 'sort' in cfg else sort_orders.get(selected_variable, '')
             is_smallest = var_sort.strip().lower() in ('smallest', 'small', 'asc', 'ascending')
+            sorted_indices, remapped_pair_groups, sort_mode = get_sorted_indices_with_pairs(
+                plot_data, sort_order=var_sort, pair_groups=pair_groups, inputpaths=inputpath
+            )
+            plot_pair_groups = remapped_pair_groups
 
-            if pair_groups and is_smallest:
+            if sort_mode == 'full_pairs' and is_smallest:
                 line = f"Notice: Sorting is not available in pairs mode for '{selected_variable}'; preserving pair group order."
                 print(line)
                 logs.append(line)
-            elif not pair_groups and is_smallest:
-                sorted_indices = get_sorted_group_indices(plot_data, sort_order=var_sort, pair_groups=pair_groups)
-                plot_tests = [plot_tests[i] for i in sorted_indices]
-                plot_data = [plot_data[i] for i in sorted_indices]
-                plot_conf = [plot_conf[i] for i in sorted_indices]
-                line = f"Sorted test groups for '{selected_variable}' from smallest to largest (left to right)."
-                print(line)
-                logs.append(line)
+            elif sort_mode in ('plain', 'partial_pairs'):
+                if sorted_indices != list(range(len(plot_tests))):
+                    plot_tests = [plot_tests[i] for i in sorted_indices]
+                    plot_data = [plot_data[i] for i in sorted_indices]
+                    plot_conf = [plot_conf[i] for i in sorted_indices]
+                if sort_mode == 'partial_pairs' and is_smallest:
+                    line = f"Pinned pair group(s) on the left and sorted remaining test groups for '{selected_variable}' from smallest to largest."
+                    print(line)
+                    logs.append(line)
+                elif sort_mode == 'plain' and is_smallest:
+                    line = f"Sorted test groups for '{selected_variable}' from smallest to largest (left to right)."
+                    print(line)
+                    logs.append(line)
 
+            diffs_by_final_idx, _ = load_step22_pair_diffs(folder_path, selected_variable, pair_groups=plot_pair_groups, test_averages=plot_data, test_labels=plot_tests)
+            show_diff_badge = cfg.get('pct_diff', False) or pct_diff_flags.get(selected_variable, False)
             _render_and_save_single_barchart(
-                plot_data, plot_conf, plot_tests, y_label, pair_groups, plot_filepath, logs,
+                plot_data, plot_conf, plot_tests, y_label, plot_pair_groups, plot_filepath, logs,
+                diffs_by_final_idx=diffs_by_final_idx, show_diff_badge=show_diff_badge,
                 figsize=cfg.get('figsize'), font_size=cfg.get('font_size'),
                 identifier=plot_ident
             )
@@ -374,30 +406,49 @@ def LEMS_multibarcharts(inputpath, parameterspath, savefigpath, logpath, labels=
             var_sort = cfg.get('sort', '')
             sort_metric = cfg.get('sort_var', '')
             is_smallest = var_sort.strip().lower() in ('smallest', 'small', 'asc', 'ascending')
+            target_data = plot_data_r if sort_metric == var_right else plot_data_l
+            sorted_indices, remapped_pair_groups, sort_mode = get_sorted_indices_with_pairs(
+                target_data, sort_order=var_sort, pair_groups=pair_groups, inputpaths=inputpath
+            )
+            plot_pair_groups = remapped_pair_groups
 
-            if pair_groups and is_smallest:
+            if sort_mode == 'full_pairs' and is_smallest:
                 line = f"Notice: Sorting is not available in pairs mode for Plot {cfg.get('plot_num', '')}; preserving pair group order."
                 print(line)
                 logs.append(line)
-            elif not pair_groups and is_smallest:
-                target_data = plot_data_r if sort_metric == var_right else plot_data_l
-                sorted_indices = get_sorted_group_indices(target_data, sort_order=var_sort, pair_groups=pair_groups)
-                plot_tests = [plot_tests[i] for i in sorted_indices]
-                plot_data_l = [plot_data_l[i] for i in sorted_indices]
-                plot_conf_l = [plot_conf_l[i] for i in sorted_indices]
-                plot_data_r = [plot_data_r[i] for i in sorted_indices]
-                plot_conf_r = [plot_conf_r[i] for i in sorted_indices]
-                line = f"Sorted test groups for Plot {cfg.get('plot_num', '')} by '{sort_metric}' from smallest to largest (left to right)."
-                print(line)
-                logs.append(line)
+            elif sort_mode in ('plain', 'partial_pairs'):
+                if sorted_indices != list(range(len(plot_tests))):
+                    plot_tests = [plot_tests[i] for i in sorted_indices]
+                    plot_data_l = [plot_data_l[i] for i in sorted_indices]
+                    plot_conf_l = [plot_conf_l[i] for i in sorted_indices]
+                    plot_data_r = [plot_data_r[i] for i in sorted_indices]
+                    plot_conf_r = [plot_conf_r[i] for i in sorted_indices]
+                if sort_mode == 'partial_pairs' and is_smallest:
+                    line = f"Pinned pair group(s) on the left and sorted remaining test groups for Plot {cfg.get('plot_num', '')} by '{sort_metric}' from smallest to largest."
+                    print(line)
+                    logs.append(line)
+                elif sort_mode == 'plain' and is_smallest:
+                    line = f"Sorted test groups for Plot {cfg.get('plot_num', '')} by '{sort_metric}' from smallest to largest (left to right)."
+                    print(line)
+                    logs.append(line)
 
             notice = f"Generating dual Y-axis bar chart (Plot {cfg.get('plot_num', '')}): '{var_left}' (Left) vs '{var_right}' (Right)..."
             print(notice)
             logs.append(notice)
 
+            diffs_l, _ = load_step22_pair_diffs(folder_path, var_left, pair_groups=plot_pair_groups, test_averages=plot_data_l, test_labels=plot_tests)
+            diffs_r, _ = load_step22_pair_diffs(folder_path, var_right, pair_groups=plot_pair_groups, test_averages=plot_data_r, test_labels=plot_tests)
+            show_diff_badge_l = cfg.get('pct_diff_left', False)
+            show_diff_badge_r = cfg.get('pct_diff_right', False)
+            if show_diff_badge_l or show_diff_badge_r:
+                show_diff_badge_l = True
+                show_diff_badge_r = True
+
             _render_and_save_dual_barchart(
                 plot_data_l, plot_conf_l, plot_data_r, plot_conf_r, plot_tests,
-                y_label_l, y_label_r, name_left, name_right, pair_groups, plot_filepath, logs,
+                y_label_l, y_label_r, name_left, name_right, plot_pair_groups, plot_filepath, logs,
+                diffs_by_final_idx_left=diffs_l, diffs_by_final_idx_right=diffs_r,
+                show_diff_badge_left=show_diff_badge_l, show_diff_badge_right=show_diff_badge_r,
                 figsize=cfg.get('figsize'), font_size=cfg.get('font_size'),
                 identifier=plot_ident
             )

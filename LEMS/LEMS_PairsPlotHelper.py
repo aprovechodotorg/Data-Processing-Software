@@ -117,7 +117,8 @@ def load_pairs_csv(csv_path, identifier='name'):
                     'start': idx,
                     'end': idx,
                     'indices': [idx],
-                    'data_key': ''
+                    'data_key': '',
+                    'is_ungrouped': True
                 })
 
             idx += 1
@@ -145,6 +146,23 @@ def load_pairs_csv(csv_path, identifier='name'):
                         'indices': indices,
                         'data_key': raw_key
                     })
+                    if group_col:
+                        if current_test_group:
+                            test_groups.append(current_test_group)
+                            current_test_group = None
+                        idx_set = set(indices)
+                        test_groups = [
+                            g for g in test_groups
+                            if not (g.get('is_ungrouped') and g.get('start') in idx_set)
+                        ]
+                        grp_title = group_name if group_col.lower() in ('1', 'y', 'yes', 'true', 'x') else group_col
+                        test_groups.append({
+                            'name': grp_title,
+                            'start': min(indices),
+                            'end': max(indices),
+                            'indices': indices,
+                            'data_key': raw_key
+                        })
 
     if current_test_group:
         test_groups.append(current_test_group)
@@ -165,6 +183,16 @@ def format_plot_labels(labels, max_width=18):
     return formatted
 
 
+def has_pair_header_titles(pair_groups):
+    """Returns True if any explicit pair/test group has a non-empty header title."""
+    if not pair_groups:
+        return False
+    return any(
+        not g.get('is_ungrouped') and str(g.get('name', '')).strip()
+        for g in pair_groups
+    )
+
+
 def apply_pair_shading(ax, pair_groups, x_offset=1, num_tests=None, shade_color='#f2f2f2', show_titles=True):
     """
     Applies alternating shading, divider lines, and top pair header boxes to a matplotlib Axes.
@@ -180,8 +208,12 @@ def apply_pair_shading(ax, pair_groups, x_offset=1, num_tests=None, shade_color=
     if not pair_groups:
         return
 
+    explicit_groups = [g for g in pair_groups if not g.get('is_ungrouped')]
+    if not explicit_groups:
+        return
+
     if num_tests is None:
-        num_tests = max(g['end'] for g in pair_groups) + 1
+        num_tests = max(g['end'] for g in explicit_groups) + 1
 
     # Set x limits flush with pair boundaries
     x_min = (0 if x_offset == 0 else 1) - 0.5
@@ -190,7 +222,7 @@ def apply_pair_shading(ax, pair_groups, x_offset=1, num_tests=None, shade_color=
 
     trans = matplotlib.transforms.blended_transform_factory(ax.transData, ax.transAxes)
 
-    for g_idx, group in enumerate(pair_groups):
+    for g_idx, group in enumerate(explicit_groups):
         start_idx = group['start']
         end_idx = group['end']
         group_name = group['name']
@@ -203,8 +235,8 @@ def apply_pair_shading(ax, pair_groups, x_offset=1, num_tests=None, shade_color=
         if g_idx % 2 == 0:
             ax.axvspan(x_left, x_right, facecolor=shade_color, edgecolor='none', zorder=0)
 
-        # Vertical divider between groups
-        if g_idx < len(pair_groups) - 1:
+        # Vertical divider between groups or between shaded groups and ungrouped tests
+        if g_idx < len(explicit_groups) - 1 or end_idx < num_tests - 1:
             ax.axvline(x=x_right, color='#d0d0d0', linestyle='-', linewidth=1.0, zorder=1)
 
         # Top header box with group / pair name
@@ -1227,7 +1259,7 @@ def load_plot_selection_csv(parameterspath, return_plot_configs=False, return_so
                         left_combined = (l_var_a, l_var_b, l_family, l_suffix)
                         meta_la = plot_item_meta.get((p_num, 'Left', l_var_a)) or plot_item_meta.get((p_num, l_var_a)) or {}
                         meta_lb = plot_item_meta.get((p_num, 'Left', l_var_b)) or plot_item_meta.get((p_num, l_var_b)) or {}
-                        sort_l = (meta_la.get('sort') or meta_lb.get('sort') or sort_orders.get(l_var_a, '') or sort_orders.get(l_var_b, '')).strip()
+                        sort_l = ((meta_la.get('sort') or meta_lb.get('sort') or '') if ('sort' in meta_la or 'sort' in meta_lb) else (sort_orders.get(l_var_a, '') or sort_orders.get(l_var_b, ''))).strip()
                         pct_diff_l = meta_la.get('pct_diff', False) or meta_lb.get('pct_diff', False) or pct_diff_flags.get(l_var_a, False) or pct_diff_flags.get(l_var_b, False)
                         grad_l = (meta_la.get('gradient') or meta_lb.get('gradient') or gradient_colors.get(l_var_a, '') or gradient_colors.get(l_var_b, '')).strip()
                         outlier_l = (meta_la.get('outlier') or meta_lb.get('outlier') or outlier_filters.get(l_var_a, '') or outlier_filters.get(l_var_b, '')).strip()
@@ -1238,7 +1270,7 @@ def load_plot_selection_csv(parameterspath, return_plot_configs=False, return_so
                         l_var = l_item[1]
                         left_combined = None
                         meta_l = plot_item_meta.get((p_num, 'Left', l_var)) or plot_item_meta.get((p_num, l_var)) or {}
-                        sort_l = (meta_l.get('sort') or sort_orders.get(l_var, '')).strip()
+                        sort_l = (meta_l.get('sort', '') if 'sort' in meta_l else sort_orders.get(l_var, '')).strip()
                         pct_diff_l = meta_l.get('pct_diff') if 'pct_diff' in meta_l else pct_diff_flags.get(l_var, False)
                         grad_l = (meta_l.get('gradient') or gradient_colors.get(l_var, '')).strip()
                         outlier_l = (meta_l.get('outlier') or outlier_filters.get(l_var, '')).strip()
@@ -1252,7 +1284,7 @@ def load_plot_selection_csv(parameterspath, return_plot_configs=False, return_so
                         right_combined = (r_var_a, r_var_b, r_family, r_suffix)
                         meta_ra = plot_item_meta.get((p_num, 'Right', r_var_a)) or plot_item_meta.get((p_num, r_var_a)) or {}
                         meta_rb = plot_item_meta.get((p_num, 'Right', r_var_b)) or plot_item_meta.get((p_num, r_var_b)) or {}
-                        sort_r = (meta_ra.get('sort') or meta_rb.get('sort') or sort_orders.get(r_var_a, '') or sort_orders.get(r_var_b, '')).strip()
+                        sort_r = ((meta_ra.get('sort') or meta_rb.get('sort') or '') if ('sort' in meta_ra or 'sort' in meta_rb) else (sort_orders.get(r_var_a, '') or sort_orders.get(r_var_b, ''))).strip()
                         pct_diff_r = meta_ra.get('pct_diff', False) or meta_rb.get('pct_diff', False) or pct_diff_flags.get(r_var_a, False) or pct_diff_flags.get(r_var_b, False)
                         grad_r = (meta_ra.get('gradient') or meta_rb.get('gradient') or gradient_colors.get(r_var_a, '') or gradient_colors.get(r_var_b, '')).strip()
                         outlier_r = (meta_ra.get('outlier') or meta_rb.get('outlier') or outlier_filters.get(r_var_a, '') or outlier_filters.get(r_var_b, '')).strip()
@@ -1263,7 +1295,7 @@ def load_plot_selection_csv(parameterspath, return_plot_configs=False, return_so
                         r_var = r_item[1]
                         right_combined = None
                         meta_r = plot_item_meta.get((p_num, 'Right', r_var)) or plot_item_meta.get((p_num, r_var)) or {}
-                        sort_r = (meta_r.get('sort') or sort_orders.get(r_var, '')).strip()
+                        sort_r = (meta_r.get('sort', '') if 'sort' in meta_r else sort_orders.get(r_var, '')).strip()
                         pct_diff_r = meta_r.get('pct_diff') if 'pct_diff' in meta_r else pct_diff_flags.get(r_var, False)
                         grad_r = (meta_r.get('gradient') or gradient_colors.get(r_var, '')).strip()
                         outlier_r = (meta_r.get('outlier') or outlier_filters.get(r_var, '')).strip()
@@ -1316,7 +1348,7 @@ def load_plot_selection_csv(parameterspath, return_plot_configs=False, return_so
                     l_comb = (l_var_a, l_var_b, l_family, l_suffix)
                     meta_la = plot_item_meta.get((p_num, 'Left', l_var_a)) or plot_item_meta.get((p_num, l_var_a)) or {}
                     meta_lb = plot_item_meta.get((p_num, 'Left', l_var_b)) or plot_item_meta.get((p_num, l_var_b)) or {}
-                    sort_val = (meta_la.get('sort') or meta_lb.get('sort') or sort_orders.get(l_var_a, '') or sort_orders.get(l_var_b, '')).strip()
+                    sort_val = ((meta_la.get('sort') or meta_lb.get('sort') or '') if ('sort' in meta_la or 'sort' in meta_lb) else (sort_orders.get(l_var_a, '') or sort_orders.get(l_var_b, ''))).strip()
                     grad_val = (meta_la.get('gradient') or meta_lb.get('gradient') or gradient_colors.get(l_var_a, '') or gradient_colors.get(l_var_b, '')).strip()
                     out_val = (meta_la.get('outlier') or meta_lb.get('outlier') or outlier_filters.get(l_var_a, '') or outlier_filters.get(l_var_b, '')).strip()
                     pdiff_val = meta_la.get('pct_diff', False) or meta_lb.get('pct_diff', False) or pct_diff_flags.get(l_var_a, False) or pct_diff_flags.get(l_var_b, False)
@@ -1328,7 +1360,7 @@ def load_plot_selection_csv(parameterspath, return_plot_configs=False, return_so
                     l_var = l_item[1]
                     l_comb = None
                     meta_l = plot_item_meta.get((p_num, 'Left', l_var)) or plot_item_meta.get((p_num, l_var)) or {}
-                    sort_val = (meta_l.get('sort') or sort_orders.get(l_var, '')).strip()
+                    sort_val = (meta_l.get('sort', '') if 'sort' in meta_l else sort_orders.get(l_var, '')).strip()
                     grad_val = (meta_l.get('gradient') or gradient_colors.get(l_var, '')).strip()
                     out_val = (meta_l.get('outlier') or outlier_filters.get(l_var, '')).strip()
                     pdiff_val = meta_l.get('pct_diff') if 'pct_diff' in meta_l else pct_diff_flags.get(l_var, False)
@@ -1362,7 +1394,7 @@ def load_plot_selection_csv(parameterspath, return_plot_configs=False, return_so
                     r_comb = (r_var_a, r_var_b, r_family, r_suffix)
                     meta_ra = plot_item_meta.get((p_num, 'Right', r_var_a)) or plot_item_meta.get((p_num, r_var_a)) or {}
                     meta_rb = plot_item_meta.get((p_num, 'Right', r_var_b)) or plot_item_meta.get((p_num, r_var_b)) or {}
-                    sort_val = (meta_ra.get('sort') or meta_rb.get('sort') or sort_orders.get(r_var_a, '') or sort_orders.get(r_var_b, '')).strip()
+                    sort_val = ((meta_ra.get('sort') or meta_rb.get('sort') or '') if ('sort' in meta_ra or 'sort' in meta_rb) else (sort_orders.get(r_var_a, '') or sort_orders.get(r_var_b, ''))).strip()
                     grad_val = (meta_ra.get('gradient') or meta_rb.get('gradient') or gradient_colors.get(r_var_a, '') or gradient_colors.get(r_var_b, '')).strip()
                     out_val = (meta_ra.get('outlier') or meta_rb.get('outlier') or outlier_filters.get(r_var_a, '') or outlier_filters.get(r_var_b, '')).strip()
                     pdiff_val = meta_ra.get('pct_diff', False) or meta_rb.get('pct_diff', False) or pct_diff_flags.get(r_var_a, False) or pct_diff_flags.get(r_var_b, False)
@@ -1374,7 +1406,7 @@ def load_plot_selection_csv(parameterspath, return_plot_configs=False, return_so
                     r_var = r_item[1]
                     r_comb = None
                     meta_r = plot_item_meta.get((p_num, 'Right', r_var)) or plot_item_meta.get((p_num, r_var)) or {}
-                    sort_val = (meta_r.get('sort') or sort_orders.get(r_var, '')).strip()
+                    sort_val = (meta_r.get('sort', '') if 'sort' in meta_r else sort_orders.get(r_var, '')).strip()
                     grad_val = (meta_r.get('gradient') or gradient_colors.get(r_var, '')).strip()
                     out_val = (meta_r.get('outlier') or outlier_filters.get(r_var, '')).strip()
                     pdiff_val = meta_r.get('pct_diff') if 'pct_diff' in meta_r else pct_diff_flags.get(r_var, False)
@@ -2181,6 +2213,27 @@ def configure_figure_save_defaults(fig, savefigpath):
         pass
 
 
+def _get_sort_metric_val(item):
+    if isinstance(item, (list, tuple)):
+        valid = []
+        for x in item:
+            try:
+                if x is not None and str(x).strip().lower() not in ('nan', '', 'none', 'null'):
+                    valid.append(float(x))
+            except (ValueError, TypeError):
+                pass
+        if valid:
+            return (0, sum(valid) / len(valid))
+        return (1, 0)
+    else:
+        try:
+            if item is not None and str(item).strip().lower() not in ('nan', '', 'none', 'null'):
+                return (0, float(item))
+        except (ValueError, TypeError):
+            pass
+        return (1, 0)
+
+
 def get_sorted_group_indices(series_values, sort_order=None, pair_groups=None):
     """
     Returns indices for ordering test groups along the x-axis.
@@ -2206,27 +2259,80 @@ def get_sorted_group_indices(series_values, sort_order=None, pair_groups=None):
     if s not in ('smallest', 'small', 'asc', 'ascending'):
         return original_indices
 
-    def _get_metric_val(item):
-        if isinstance(item, (list, tuple)):
-            valid = []
-            for x in item:
-                try:
-                    if x is not None and str(x).strip().lower() not in ('nan', '', 'none', 'null'):
-                        valid.append(float(x))
-                except (ValueError, TypeError):
-                    pass
-            if valid:
-                return (0, sum(valid) / len(valid))
-            return (1, 0)
-        else:
-            try:
-                if item is not None and str(item).strip().lower() not in ('nan', '', 'none', 'null'):
-                    return (0, float(item))
-            except (ValueError, TypeError):
-                pass
-            return (1, 0)
+    return sorted(original_indices, key=lambda idx: _get_sort_metric_val(series_values[idx]))
 
-    return sorted(original_indices, key=lambda idx: _get_metric_val(series_values[idx]))
+
+def get_sorted_indices_with_pairs(series_values, sort_order=None, pair_groups=None, inputpaths=None):
+    """
+    Orders test groups supporting three modes:
+      1. Plain mode (no explicit pair/test groups): sorts all groups if sort_order is ascending.
+      2. Full pairs mode (all groups belong to explicit pairs/groups): preserves original order.
+      3. Partial pairs / "pair against all" mode (some groups are explicitly paired/grouped and
+         remaining groups are ungrouped): pins explicit pair/group indices on the left, deduplicates
+         remaining ungrouped indices by path (excluding paths already in explicit groups), and
+         sorts the remaining indices on the right when sort_order is ascending.
+
+    Returns:
+      (ordered_indices, remapped_pair_groups, mode)
+      where mode is one of 'plain', 'full_pairs', 'partial_pairs'.
+    """
+    num_groups = len(series_values)
+    original_indices = list(range(num_groups))
+    explicit_groups = [g for g in (pair_groups or []) if not g.get('is_ungrouped')]
+
+    if not explicit_groups:
+        ordered = get_sorted_group_indices(series_values, sort_order=sort_order, pair_groups=None)
+        return ordered, pair_groups, 'plain'
+
+    pinned_indices = []
+    pinned_set = set()
+    for g in explicit_groups:
+        orig_idxs = g.get('indices') or list(range(g['start'], g['end'] + 1))
+        for idx in orig_idxs:
+            if 0 <= idx < num_groups and idx not in pinned_set:
+                pinned_indices.append(idx)
+                pinned_set.add(idx)
+
+    unpaired_indices = [i for i in original_indices if i not in pinned_set]
+    if not unpaired_indices:
+        return original_indices, pair_groups, 'full_pairs'
+
+    def _norm_path_key(p):
+        return str(p).strip().replace('\\', '/').rstrip('/').lower()
+
+    seen_paths = set()
+    if inputpaths:
+        for i in pinned_indices:
+            if i < len(inputpaths) and inputpaths[i]:
+                seen_paths.add(_norm_path_key(inputpaths[i]))
+
+    deduped_unpaired = []
+    for i in unpaired_indices:
+        if inputpaths and i < len(inputpaths) and inputpaths[i]:
+            pk = _norm_path_key(inputpaths[i])
+            if pk in seen_paths:
+                continue
+            seen_paths.add(pk)
+        deduped_unpaired.append(i)
+
+    is_ascending = isinstance(sort_order, str) and sort_order.strip().lower() in ('smallest', 'small', 'asc', 'ascending')
+    if is_ascending:
+        deduped_unpaired = sorted(deduped_unpaired, key=lambda idx: _get_sort_metric_val(series_values[idx]))
+
+    ordered_indices = pinned_indices + deduped_unpaired
+    old_to_new = {old_idx: new_idx for new_idx, old_idx in enumerate(ordered_indices)}
+    remapped_groups = []
+    for g in explicit_groups:
+        orig_idxs = g.get('indices') or list(range(g['start'], g['end'] + 1))
+        new_idxs = [old_to_new[i] for i in orig_idxs if i in old_to_new]
+        if new_idxs:
+            ng = dict(g)
+            ng['indices'] = new_idxs
+            ng['start'] = min(new_idxs)
+            ng['end'] = max(new_idxs)
+            remapped_groups.append(ng)
+
+    return ordered_indices, remapped_groups, 'partial_pairs'
 
 
 def get_y_axis_label(variable, units, display_names=None, target_units=None):
@@ -3059,6 +3165,11 @@ def load_step22_pair_diffs(folder_path, variable_name, pair_groups=None, test_av
         except Exception as e:
             print(f"Notice: Failed to parse pairs CSV {pairs_csv_path}: {e}")
 
+    explicit_pair_groups = [
+        g for g in (pair_groups or [])
+        if isinstance(g, dict) and not g.get('is_ungrouped') and len(g.get('indices', [])) >= 2
+    ]
+
     # Pass 1: Try reading from PairsFormattedDataL3.csv (Step 22 output)
     step22_path = os.path.join(folder_path, 'PairsFormattedDataL3.csv')
     found_in_step22 = False
@@ -3148,26 +3259,30 @@ def load_step22_pair_diffs(folder_path, variable_name, pair_groups=None, test_av
                                 init_idx = None
                                 final_idx = None
 
-                                # Priority 1: resolved pair_key_to_indices from sequential CSV parse
-                                if clean_k in pair_key_to_indices:
-                                    init_idx, final_idx = pair_key_to_indices[clean_k]
-                                elif pkey in pair_key_to_indices:
-                                    init_idx, final_idx = pair_key_to_indices[pkey]
-
-                                # Priority 2: pair_groups passed from caller
-                                if (init_idx is None or final_idx is None) and pair_groups:
-                                    for g in pair_groups:
+                                # Priority 1: explicit pair_groups passed from caller (handles remapped/partial-pair indices)
+                                if explicit_pair_groups:
+                                    matched_explicit = False
+                                    for g in explicit_pair_groups:
                                         gk = (g.get('data_key', '') or g.get('name', '')).lstrip('dD')
-                                        if gk == clean_k and len(g.get('indices', [])) >= 2:
+                                        if gk == clean_k:
                                             init_idx = g['indices'][0]
                                             final_idx = g['indices'][1]
+                                            matched_explicit = True
                                             break
+                                    if not matched_explicit:
+                                        continue
+                                else:
+                                    # Priority 2: resolved pair_key_to_indices from sequential CSV parse
+                                    if clean_k in pair_key_to_indices:
+                                        init_idx, final_idx = pair_key_to_indices[clean_k]
+                                    elif pkey in pair_key_to_indices:
+                                        init_idx, final_idx = pair_key_to_indices[pkey]
 
-                                # Priority 3: fallback to key_to_idx
-                                if init_idx is None:
-                                    init_idx = key_to_idx.get(init_code)
-                                if final_idx is None:
-                                    final_idx = key_to_idx.get(final_code)
+                                    # Priority 3: fallback to key_to_idx
+                                    if init_idx is None:
+                                        init_idx = key_to_idx.get(init_code)
+                                    if final_idx is None:
+                                        final_idx = key_to_idx.get(final_code)
 
                                 if init_idx is not None and final_idx is not None:
                                     diff_info = {
@@ -3190,10 +3305,27 @@ def load_step22_pair_diffs(folder_path, variable_name, pair_groups=None, test_av
         except Exception as e:
             print(f"Notice: Failed reading Step 22 pair differences from {step22_path}: {e}")
 
-    # Pass 2: Fallback to on-the-fly calculation if not found in Step 22 file
-    if not found_in_step22 and test_averages is not None:
+    # Pass 2: Fallback to on-the-fly calculation if not found in Step 22 file (or if explicit pair_groups had no Step 22 match)
+    if (not found_in_step22 or (explicit_pair_groups and not diffs_by_final_idx)) and test_averages is not None:
         candidate_pairs = []
-        if pair_defs_from_csv:
+        if explicit_pair_groups:
+            for g in explicit_pair_groups:
+                indices = g.get('indices', [])
+                if len(indices) == 2:
+                    raw_k = g.get('data_key', '') or g.get('name', '')
+                    clean_k = raw_k.lstrip('dD')
+                    parts = clean_k.split('/')
+                    i_code = parts[0].strip() if len(parts) == 2 else idx_to_code.get(indices[0], f"Test {indices[0]+1}")
+                    f_code = parts[1].strip() if len(parts) == 2 else idx_to_code.get(indices[1], f"Test {indices[1]+1}")
+                    candidate_pairs.append((raw_k, i_code, f_code, indices[0], indices[1]))
+                elif len(indices) > 2:
+                    base_idx = indices[0]
+                    base_code = idx_to_code.get(base_idx, f"Test {base_idx+1}")
+                    for f_idx in indices[1:]:
+                        f_code = idx_to_code.get(f_idx, f"Test {f_idx+1}")
+                        pair_key = f"d{base_code}/{f_code}"
+                        candidate_pairs.append((pair_key, base_code, f_code, base_idx, f_idx))
+        elif pair_defs_from_csv:
             for item in pair_defs_from_csv:
                 raw_k, i_code, f_code = item[0], item[1], item[2]
                 i_idx = item[3] if len(item) > 3 else None
@@ -3206,24 +3338,7 @@ def load_step22_pair_diffs(folder_path, variable_name, pair_groups=None, test_av
                     candidate_pairs.append((raw_k, i_code, f_code, i_idx, f_idx))
         elif pair_groups:
             for g_num, g in enumerate(pair_groups):
-                if isinstance(g, dict):
-                    indices = g.get('indices', [])
-                    if len(indices) == 2:
-                        raw_k = g.get('data_key', '') or g.get('name', '')
-                        clean_k = raw_k.lstrip('dD')
-                        parts = clean_k.split('/')
-                        i_code = parts[0].strip() if len(parts) == 2 else idx_to_code.get(indices[0], f"Test {indices[0]+1}")
-                        f_code = parts[1].strip() if len(parts) == 2 else idx_to_code.get(indices[1], f"Test {indices[1]+1}")
-                        candidate_pairs.append((raw_k, i_code, f_code, indices[0], indices[1]))
-                    elif len(indices) > 2:
-                        raw_k = g.get('data_key', '') or g.get('name', '')
-                        base_idx = indices[0]
-                        base_code = idx_to_code.get(base_idx, f"Test {base_idx+1}")
-                        for f_idx in indices[1:]:
-                            f_code = idx_to_code.get(f_idx, f"Test {f_idx+1}")
-                            pair_key = f"d{base_code}/{f_code}"
-                            candidate_pairs.append((pair_key, base_code, f_code, base_idx, f_idx))
-                elif isinstance(g, str):
+                if isinstance(g, str):
                     i_idx = g_num * 2
                     f_idx = g_num * 2 + 1
                     i_code = idx_to_code.get(i_idx, f"Test {i_idx+1}")
