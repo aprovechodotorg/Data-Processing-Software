@@ -156,13 +156,29 @@ def load_pairs_csv(csv_path, identifier='name'):
                             if not (g.get('is_ungrouped') and g.get('start') in idx_set)
                         ]
                         grp_title = group_name if group_col.lower() in ('1', 'y', 'yes', 'true', 'x') else group_col
-                        test_groups.append({
-                            'name': grp_title,
-                            'start': min(indices),
-                            'end': max(indices),
-                            'indices': indices,
-                            'data_key': raw_key
-                        })
+                        existing_grp = next(
+                            (g for g in test_groups if not g.get('is_ungrouped') and g.get('name') == grp_title),
+                            None
+                        )
+                        if existing_grp is not None:
+                            for i_val in indices:
+                                if i_val not in existing_grp['indices']:
+                                    existing_grp['indices'].append(i_val)
+                            existing_grp['start'] = min(existing_grp['indices'])
+                            existing_grp['end'] = max(existing_grp['indices'])
+                            existing_grp.setdefault('sub_pairs', []).append({
+                                'data_key': raw_key,
+                                'indices': list(indices)
+                            })
+                        else:
+                            test_groups.append({
+                                'name': grp_title,
+                                'start': min(indices),
+                                'end': max(indices),
+                                'indices': list(indices),
+                                'data_key': raw_key,
+                                'sub_pairs': [{'data_key': raw_key, 'indices': list(indices)}]
+                            })
 
     if current_test_group:
         test_groups.append(current_test_group)
@@ -2330,6 +2346,16 @@ def get_sorted_indices_with_pairs(series_values, sort_order=None, pair_groups=No
             ng['indices'] = new_idxs
             ng['start'] = min(new_idxs)
             ng['end'] = max(new_idxs)
+            if g.get('sub_pairs'):
+                remapped_sub = []
+                for sp in g['sub_pairs']:
+                    sp_new = [old_to_new[i] for i in sp.get('indices', []) if i in old_to_new]
+                    if len(sp_new) >= 2:
+                        remapped_sub.append({
+                            'data_key': sp.get('data_key', ''),
+                            'indices': sp_new
+                        })
+                ng['sub_pairs'] = remapped_sub
             remapped_groups.append(ng)
 
     return ordered_indices, remapped_groups, 'partial_pairs'
@@ -3165,10 +3191,20 @@ def load_step22_pair_diffs(folder_path, variable_name, pair_groups=None, test_av
         except Exception as e:
             print(f"Notice: Failed to parse pairs CSV {pairs_csv_path}: {e}")
 
-    explicit_pair_groups = [
-        g for g in (pair_groups or [])
-        if isinstance(g, dict) and not g.get('is_ungrouped') and len(g.get('indices', [])) >= 2
-    ]
+    explicit_pair_groups = []
+    for g in (pair_groups or []):
+        if isinstance(g, dict) and not g.get('is_ungrouped'):
+            if g.get('sub_pairs'):
+                for sp in g['sub_pairs']:
+                    sp_idxs = sp.get('indices', [])
+                    if len(sp_idxs) >= 2:
+                        explicit_pair_groups.append({
+                            'name': g.get('name', ''),
+                            'data_key': sp.get('data_key', ''),
+                            'indices': sp_idxs
+                        })
+            elif len(g.get('indices', [])) >= 2:
+                explicit_pair_groups.append(g)
 
     # Pass 1: Try reading from PairsFormattedDataL3.csv (Step 22 output)
     step22_path = os.path.join(folder_path, 'PairsFormattedDataL3.csv')
