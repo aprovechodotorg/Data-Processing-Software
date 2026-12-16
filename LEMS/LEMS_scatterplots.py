@@ -26,6 +26,7 @@ from easygui import choicebox
 from LEMS_PairsPlotHelper import (
     format_plot_labels,
     apply_pair_shading,
+    get_pair_header_top_margin,
     extract_individual_test_names,
     attach_hover_labels,
     merge_lp_cut_data_for_group,
@@ -279,7 +280,8 @@ def LEMS_scatterplots(inputpath, savefigpath, logpath, labels=None, pair_groups=
         ax.set_xticks(range(1, len(test) + 1))
         ax.set_xticklabels(display_labels, rotation=45, ha='right', fontsize=tick_font)
         apply_pair_shading(ax, pair_groups, x_offset=1, num_tests=len(test))
-        plt.subplots_adjust(bottom=0.25, top=0.90, left=0.1, right=0.95)
+        top_margin = get_pair_header_top_margin(ax, pair_groups, has_legend=False)
+        plt.subplots_adjust(bottom=0.25, top=top_margin, left=0.1, right=0.95)
     else:
         ax.set_xticks(range(1, len(test) + 1))
         ax.set_xticklabels(test, rotation=45, ha='right', fontsize=tick_font)

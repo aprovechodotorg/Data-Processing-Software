@@ -41,6 +41,8 @@ from LEMS_PairsPlotHelper import (
     get_sorted_group_indices,
     get_sorted_indices_with_pairs,
     has_pair_header_titles,
+    get_pair_header_top_margin,
+    get_pair_header_legend_y,
     compute_gradient_range,
     enable_dual_axis_keyboard_zoom,
     load_step22_pair_diffs,
@@ -285,7 +287,7 @@ def _render_and_save_scatter(points_per_group, test_labels, unit_str, y_label, p
         ax.set_xticks(range(1, len(test_labels) + 1))
         ax.set_xticklabels(display_labels, rotation=45, ha='right', fontsize=tick_font)
         apply_pair_shading(ax, pair_groups, x_offset=1, num_tests=len(test_labels))
-        top_margin = 0.82 if has_pair_header_titles(pair_groups) else 0.90
+        top_margin = get_pair_header_top_margin(ax, pair_groups, has_legend=False)
         plt.subplots_adjust(bottom=0.25, top=top_margin, left=0.1, right=0.95)
     else:
         ax.set_xticks(range(1, len(test_labels) + 1))
@@ -451,7 +453,7 @@ def _render_and_save_dual_scatter(points_left, points_right, test_labels, unit_l
         ax1.set_xticks(range(1, num_tests + 1))
         ax1.set_xticklabels(display_labels, rotation=45, ha='right', fontsize=tick_font)
         apply_pair_shading(ax1, pair_groups, x_offset=1, num_tests=num_tests)
-        top_margin = 0.80 if has_pair_header_titles(pair_groups) else 0.88
+        top_margin = get_pair_header_top_margin(ax1, pair_groups, has_legend=True)
         plt.subplots_adjust(bottom=0.25, top=top_margin, left=0.1, right=0.90)
     else:
         ax1.set_xticks(range(1, num_tests + 1))
@@ -469,8 +471,8 @@ def _render_and_save_dual_scatter(points_left, points_right, test_labels, unit_l
         Line2D([0], [0], marker='s', color='w', label=right_label, markerfacecolor='#2ca02c' if use_gradient else '#ff7f0e', markeredgecolor='#333333' if use_gradient else 'none', markersize=8),
         Line2D([0], [0], color='#d62728', lw=2, linestyle='--', label=f"{name_right} Avg"),
     ]
-    legend_y = 1.25 if has_pair_header_titles(pair_groups) else 1.15
-    ax1.legend(handles=legend_elements, loc='upper left', bbox_to_anchor=(0.0, legend_y), ncol=4, framealpha=0.8, fontsize=max(6, font_size - 2))
+    legend_y = get_pair_header_legend_y(ax1, pair_groups)
+    ax1.legend(handles=legend_elements, loc='lower left', bbox_to_anchor=(0.0, legend_y), ncol=4, framealpha=0.8, fontsize=max(6, font_size - 2))
 
     attach_hover_labels(fig, hover_items)
 

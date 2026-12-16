@@ -209,7 +209,7 @@ def has_pair_header_titles(pair_groups):
     )
 
 
-def apply_pair_shading(ax, pair_groups, x_offset=1, num_tests=None, shade_color='#f2f2f2', show_titles=True):
+def apply_pair_shading(ax, pair_groups, x_offset=1, num_tests=None, shade_color='#f2f2f2', show_titles=True, stagger_rows=None):
     """
     Applies alternating shading, divider lines, and top pair header boxes to a matplotlib Axes.
 
@@ -220,7 +220,12 @@ def apply_pair_shading(ax, pair_groups, x_offset=1, num_tests=None, shade_color=
       num_tests: total count of tests; if None, derived from pair_groups
       shade_color: background color for alternating shaded pairs
       show_titles: whether to place group names in top header boxes
+      stagger_rows: None (auto-detect collisions and stagger into 2 rows if needed),
+                    1 (force single row), or 2 (force two staggered rows)
     """
+    ax._pair_header_rows = 0
+    ax._pair_header_top_pts = 0.0
+
     if not pair_groups:
         return
 
@@ -236,10 +241,12 @@ def apply_pair_shading(ax, pair_groups, x_offset=1, num_tests=None, shade_color=
     x_max = num_tests - 0.5 + (0 if x_offset == 0 else 1)
     ax.set_xlim(x_min, x_max)
 
-    trans = matplotlib.transforms.blended_transform_factory(ax.transData, ax.transAxes)
+    blended = matplotlib.transforms.blended_transform_factory(ax.transData, ax.transAxes)
 
     ax._pair_shading_spans = []
     ax._pair_shading_dividers = []
+
+    titled_items = []
 
     for g_idx, group in enumerate(explicit_groups):
         start_idx = group['start']
@@ -260,24 +267,142 @@ def apply_pair_shading(ax, pair_groups, x_offset=1, num_tests=None, shade_color=
             div_art = ax.axvline(x=x_right, color='#d0d0d0', linestyle='-', linewidth=1.0, zorder=1)
             ax._pair_shading_dividers.append((div_art, x_right))
 
-        # Top header box with group / pair name
-        if show_titles and group_name:
+        # Collect top header box info
+        if show_titles and str(group_name).strip():
             box_face = '#e8e8e8' if (g_idx % 2 == 0) else '#ffffff'
             span_count = max(1, end_idx - start_idx + 1)
             wrap_width = 10 if span_count == 1 else max(16, 14 * span_count)
-            wrapped_title = '\n'.join(textwrap.wrap(group_name, width=wrap_width)) if '\n' not in group_name else group_name
-            ax.text(
-                x_center, 1.02, wrapped_title,
-                transform=trans,
-                ha='center', va='bottom',
-                fontsize=8.5, fontweight='bold', color='#333333',
-                bbox=dict(
-                    boxstyle='square,pad=0.25',
-                    facecolor=box_face,
-                    edgecolor='#cccccc',
-                    linewidth=0.8
-                )
+            wrapped_title = '\n'.join(textwrap.wrap(str(group_name), width=wrap_width)) if '\n' not in str(group_name) else str(group_name)
+            titled_items.append((g_idx, x_center, wrapped_title, box_face))
+
+    if not titled_items:
+        return
+
+    row0_y_pts = 6.0
+    row0_trans = matplotlib.transforms.offset_copy(blended, fig=ax.figure, x=0, y=row0_y_pts, units='points')
+
+    header_texts = []
+    for _, x_center, wrapped_title, box_face in titled_items:
+        txt = ax.text(
+            x_center, 1.0, wrapped_title,
+            transform=row0_trans,
+            ha='center', va='bottom',
+            fontsize=8.5, fontweight='bold', color='#333333',
+            zorder=5,
+            bbox=dict(
+                boxstyle='square,pad=0.25',
+                facecolor=box_face,
+                edgecolor='#cccccc',
+                linewidth=0.8
             )
+        )
+        header_texts.append(txt)
+
+    dpi = float(ax.figure.dpi) if ax.figure is not None else 100.0
+    bboxes = []
+    measured_ok = False
+    try:
+        ax.figure.canvas.draw()
+        renderer = ax.figure.canvas.get_renderer()
+        for txt in header_texts:
+            patch = txt.get_bbox_patch()
+            bb = patch.get_window_extent(renderer) if patch is not None else txt.get_window_extent(renderer)
+            bboxes.append(bb)
+        measured_ok = len(bboxes) == len(header_texts)
+    except Exception:
+        measured_ok = False
+
+    if not measured_ok:
+        bboxes = []
+        pt_to_px = dpi / 72.0
+        for _, x_center, wrapped_title, _ in titled_items:
+            lines = wrapped_title.splitlines() or ['']
+            max_chars = max(len(line) for line in lines)
+            est_w = max_chars * (8.5 * 0.62 * pt_to_px) + (8.0 * pt_to_px)
+            est_h = len(lines) * (8.5 * 1.25 * pt_to_px) + (6.0 * pt_to_px)
+            cx_px = ax.transData.transform((x_center, 0.0))[0]
+            bboxes.append(matplotlib.transforms.Bbox.from_bounds(cx_px - est_w / 2.0, 0.0, est_w, est_h))
+
+    if stagger_rows == 1 or len(titled_items) <= 1:
+        use_stagger = False
+    elif stagger_rows == 2:
+        use_stagger = True
+    else:
+        if not measured_ok:
+            use_stagger = len(titled_items) >= 2
+        else:
+            min_gap_px = 4.0 * dpi / 72.0
+            use_stagger = any(
+                bboxes[i].x1 + min_gap_px > bboxes[i + 1].x0
+                for i in range(len(bboxes) - 1)
+            )
+
+    if use_stagger:
+        row0_max_h_pts = max(bb.height * 72.0 / dpi for idx, bb in enumerate(bboxes) if idx % 2 == 0)
+        row1_y_pts = row0_y_pts + row0_max_h_pts + 5.0
+        row1_trans = matplotlib.transforms.offset_copy(blended, fig=ax.figure, x=0, y=row1_y_pts, units='points')
+
+        for idx, txt in enumerate(header_texts):
+            if idx % 2 == 1:
+                txt.set_transform(row1_trans)
+                x_center = titled_items[idx][1]
+                ax.annotate(
+                    '',
+                    xy=(x_center, 1.0), xycoords=blended,
+                    xytext=(x_center, 1.0), textcoords=row1_trans,
+                    arrowprops=dict(arrowstyle='-', color='#b0b0b0', lw=0.8, shrinkA=0, shrinkB=0),
+                    annotation_clip=False,
+                    zorder=2,
+                )
+
+        row1_max_h_pts = max(bb.height * 72.0 / dpi for idx, bb in enumerate(bboxes) if idx % 2 == 1)
+        ax._pair_header_rows = 2
+        ax._pair_header_top_pts = row1_y_pts + row1_max_h_pts
+    else:
+        row0_max_h_pts = max(bb.height * 72.0 / dpi for bb in bboxes)
+        ax._pair_header_rows = 1
+        ax._pair_header_top_pts = row0_y_pts + row0_max_h_pts
+
+
+def get_pair_header_top_margin(ax, pair_groups, has_legend=False):
+    """Returns recommended figure top margin accounting for 0, 1, or 2 rows of pair header boxes."""
+    rows = getattr(ax, '_pair_header_rows', 0)
+    if rows == 0 and has_pair_header_titles(pair_groups):
+        rows = 1
+
+    if has_legend:
+        if rows >= 2:
+            return 0.72
+        if rows == 1:
+            return 0.80
+        return 0.88
+
+    if rows >= 2:
+        return 0.76
+    if rows == 1:
+        return 0.82
+    return 0.90
+
+
+def get_pair_header_legend_y(ax, pair_groups, pad_pts=8.0):
+    """
+    Returns axes-fraction y coordinate for placing a legend with loc='lower left'
+    cleanly above the highest pair header box (call after plt.subplots_adjust).
+    """
+    rows = getattr(ax, '_pair_header_rows', 0)
+    if rows == 0 and has_pair_header_titles(pair_groups):
+        rows = 1
+
+    top_pts = getattr(ax, '_pair_header_top_pts', 0.0)
+    axes_h_pts = ax.get_position().height * ax.figure.get_figheight() * 72.0
+    if axes_h_pts > 0:
+        return 1.0 + (top_pts + pad_pts) / axes_h_pts
+
+    if rows >= 2:
+        return 1.22
+    if rows == 1:
+        return 1.12
+    return 1.03
 
 
 # Unit conversion lookup table matching Step 31 (LEMS_CustomFormatted_L3.py)

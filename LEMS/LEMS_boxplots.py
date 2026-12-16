@@ -26,6 +26,7 @@ from easygui import choicebox
 from LEMS_PairsPlotHelper import (
     format_plot_labels,
     apply_pair_shading,
+    get_pair_header_top_margin,
     merge_lp_cut_data_for_group,
     find_template_file,
     resolve_template_variables,
@@ -190,7 +191,8 @@ def LEMS_boxplots(inputpath, savefigpath, logpath, labels=None, pair_groups=None
         ax.set_xticks(range(1, len(test) + 1))
         ax.set_xticklabels(display_labels, fontsize=tick_font, rotation=45, ha='right')
         apply_pair_shading(ax, pair_groups, x_offset=1, num_tests=len(test))
-        plt.subplots_adjust(top=0.90, bottom=0.25)
+        top_margin = get_pair_header_top_margin(ax, pair_groups, has_legend=False)
+        plt.subplots_adjust(top=top_margin, bottom=0.25)
     else:
         ax.set_xticks(range(1, len(test) + 1))
         ax.set_xticklabels(test, fontsize=tick_font, rotation=90)

@@ -35,6 +35,8 @@ from LEMS_PairsPlotHelper import (
     get_sorted_group_indices,
     get_sorted_indices_with_pairs,
     has_pair_header_titles,
+    get_pair_header_top_margin,
+    get_pair_header_legend_y,
     load_step22_pair_diffs,
     draw_pair_percent_diffs,
     attach_hover_labels,
@@ -135,7 +137,7 @@ def _render_and_save_single_barchart(plot_data, plot_conf, plot_tests, y_label, 
         ax.set_xticks(range(num_tests))
         ax.set_xticklabels(display_labels, rotation=45, ha='right', fontsize=tick_font)
         apply_pair_shading(ax, pair_groups, x_offset=0, num_tests=num_tests)
-        top_margin = 0.82 if has_pair_header_titles(pair_groups) else 0.90
+        top_margin = get_pair_header_top_margin(ax, pair_groups, has_legend=False)
         plt.subplots_adjust(top=top_margin, bottom=0.25)
     else:
         ax.set_xticks(range(num_tests))
@@ -211,7 +213,7 @@ def _render_and_save_dual_barchart(plot_data_l, plot_conf_l, plot_data_r, plot_c
         ax1.set_xticks(range(num_tests))
         ax1.set_xticklabels(display_labels, rotation=45, ha='right', fontsize=tick_font)
         apply_pair_shading(ax1, pair_groups, x_offset=0, num_tests=num_tests)
-        top_margin = 0.80 if has_pair_header_titles(pair_groups) else 0.88
+        top_margin = get_pair_header_top_margin(ax1, pair_groups, has_legend=True)
         plt.subplots_adjust(top=top_margin, bottom=0.25, left=0.1, right=0.90)
     else:
         ax1.set_xticks(range(num_tests))
@@ -225,8 +227,8 @@ def _render_and_save_dual_barchart(plot_data_l, plot_conf_l, plot_data_r, plot_c
         Patch(facecolor='#1f77b4', label=f"{name_left} (Left)"),
         Patch(facecolor='#ff7f0e', label=f"{name_right} (Right)")
     ]
-    legend_y = 1.25 if has_pair_header_titles(pair_groups) else 1.15
-    ax1.legend(handles=legend_elements, loc='upper left', bbox_to_anchor=(0.0, legend_y), ncol=2, framealpha=0.8, fontsize=tick_font)
+    legend_y = get_pair_header_legend_y(ax1, pair_groups)
+    ax1.legend(handles=legend_elements, loc='lower left', bbox_to_anchor=(0.0, legend_y), ncol=2, framealpha=0.8, fontsize=tick_font)
 
     hover_items = []
     hover_items.extend(_add_bar_hover_targets(
