@@ -3290,6 +3290,8 @@ def load_step22_pair_diffs(folder_path, variable_name, pair_groups=None, test_av
 
     if not folder_path or not variable_name:
         return diffs_by_final_idx, all_diffs
+    if not pair_groups:
+        return diffs_by_final_idx, all_diffs
 
     if pairs_csv_path is None:
         pairs_csv_path = os.path.join(folder_path, 'PairsUnformattedDataL2FilePaths.csv')

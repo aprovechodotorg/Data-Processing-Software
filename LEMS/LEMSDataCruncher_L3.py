@@ -768,6 +768,71 @@ def _worker_step15(args):
 
 # ==============================================================================
 
+def _select_plot_mode(
+    folder_path,
+    pairs_savefig_name,
+    standard_savefig_name,
+    list_input_L3,
+    list_labels_L3,
+    list_input_pairs,
+    list_labels_pairs,
+    list_shading_groups,
+    input_fn=input,
+):
+    """Select between paired plots and ordered list of stoves when both are defined.
+
+    Returns (plot_inputs, plot_labels, plot_groups, savefigpath, mode) where mode is
+    'pairs', 'ordered', or None (if the user cancels back to the main menu).
+    """
+    has_pairs = bool(list_shading_groups and list_input_pairs)
+    has_ordered = bool(list_input_L3)
+
+    if has_pairs and has_ordered:
+        print('Both PairsUnformattedDataL2FilePaths.csv and UnformattedDataL2FilePaths_DataEntrySheetFilePaths.csv are defined.')
+        print('Select plot layout:')
+        print('  1 : Paired plots (grouped/shaded pairs from PairsUnformattedDataL2FilePaths.csv)')
+        print('  2 : Ordered list of stoves (all stoves from UnformattedDataL2FilePaths_DataEntrySheetFilePaths.csv, supports PlotSelection.csv Sort)')
+        print('  b : Back to main menu')
+        while True:
+            choice = input_fn('Enter plot layout option [default 1]: ').strip().lower()
+            if choice in ('', '1', 'pairs', 'pair', 'p'):
+                return (
+                    list_input_pairs,
+                    list_labels_pairs,
+                    list_shading_groups,
+                    os.path.join(folder_path, pairs_savefig_name),
+                    'pairs',
+                )
+            if choice in ('2', 'ordered', 'order', 'list', 'stoves', 'o'):
+                return (
+                    list_input_L3,
+                    list_labels_L3,
+                    None,
+                    os.path.join(folder_path, standard_savefig_name),
+                    'ordered',
+                )
+            if choice in ('b', 'back', 'c', 'cancel'):
+                return None, None, None, None, None
+            print('Invalid option. Enter 1 (paired plots), 2 (ordered list of stoves), or b (back to main menu).')
+
+    if has_pairs:
+        return (
+            list_input_pairs,
+            list_labels_pairs,
+            list_shading_groups,
+            os.path.join(folder_path, pairs_savefig_name),
+            'pairs',
+        )
+
+    return (
+        list_input_L3,
+        list_labels_L3,
+        None,
+        os.path.join(folder_path, standard_savefig_name),
+        'ordered',
+    )
+
+
 if __name__ == '__main__':
     logs=[]
 
@@ -2332,16 +2397,13 @@ if __name__ == '__main__':
             # Note: Uses interactive variable selection; TODO: support display name mapping for y-axis label
             print('')
             error = 0
-            if list_shading_groups and list_input_pairs:
-                plot_inputs = list_input_pairs
-                plot_labels = list_labels_pairs
-                plot_groups = list_shading_groups
-                savefigpath = os.path.join(folder_path, 'L3PairsBoxPlot')
-            else:
-                plot_inputs = list_input_L3
-                plot_labels = list_labels_L3
-                plot_groups = None
-                savefigpath = os.path.join(folder_path, 'L3BoxPlot')
+            plot_inputs, plot_labels, plot_groups, savefigpath, plot_mode = _select_plot_mode(
+                folder_path, 'L3PairsBoxPlot', 'L3BoxPlot',
+                list_input_L3, list_labels_L3, list_input_pairs, list_labels_pairs, list_shading_groups
+            )
+            if plot_mode is None:
+                print('Plot cancelled, returning to main menu.')
+                continue
             parameterpath = os.path.join(folder_path, 'PlotSelection.csv')
             step_ident = get_plot_identifier(parameterpath, default='name')
             plot_labels = resolve_l3_labels(folder_path, inputpath=plot_inputs, identifier=step_ident, fallback_labels=plot_labels, pair_groups=plot_groups)
@@ -2358,16 +2420,13 @@ if __name__ == '__main__':
             # Note: Uses PlotSelection.csv (supports 'Name' for custom y-axis labels, 'Units' for conversion, and 'Sort' for smallest-to-largest ordering)
             print('')
             error = 0
-            if list_shading_groups and list_input_pairs:
-                plot_inputs = list_input_pairs
-                plot_labels = list_labels_pairs
-                plot_groups = list_shading_groups
-                savefigpath = os.path.join(folder_path, 'L3PairsBoxPlot')
-            else:
-                plot_inputs = list_input_L3
-                plot_labels = list_labels_L3
-                plot_groups = None
-                savefigpath = os.path.join(folder_path, 'L3BoxPlot')
+            plot_inputs, plot_labels, plot_groups, savefigpath, plot_mode = _select_plot_mode(
+                folder_path, 'L3PairsBoxPlot', 'L3BoxPlot',
+                list_input_L3, list_labels_L3, list_input_pairs, list_labels_pairs, list_shading_groups
+            )
+            if plot_mode is None:
+                print('Plot cancelled, returning to main menu.')
+                continue
             parameterpath = os.path.join(folder_path, 'PlotSelection.csv')
             step_ident = get_plot_identifier(parameterpath, default='name')
             plot_labels = resolve_l3_labels(folder_path, inputpath=plot_inputs, identifier=step_ident, fallback_labels=plot_labels, pair_groups=plot_groups)
@@ -2384,16 +2443,13 @@ if __name__ == '__main__':
             # Note: Uses interactive variable selection (supports 'Name' for custom y-axis labels and 'Units' for conversion via PlotSelection.csv)
             print('')
             error = 0
-            if list_shading_groups and list_input_pairs:
-                plot_inputs = list_input_pairs
-                plot_labels = list_labels_pairs
-                plot_groups = list_shading_groups
-                savefigpath = os.path.join(folder_path, 'L3PairsBarChart')
-            else:
-                plot_inputs = list_input_L3
-                plot_labels = list_labels_L3
-                plot_groups = None
-                savefigpath = os.path.join(folder_path, 'L3BarChart')
+            plot_inputs, plot_labels, plot_groups, savefigpath, plot_mode = _select_plot_mode(
+                folder_path, 'L3PairsBarChart', 'L3BarChart',
+                list_input_L3, list_labels_L3, list_input_pairs, list_labels_pairs, list_shading_groups
+            )
+            if plot_mode is None:
+                print('Plot cancelled, returning to main menu.')
+                continue
             parameterpath = os.path.join(folder_path, 'PlotSelection.csv')
             step_ident = get_plot_identifier(parameterpath, default='name')
             plot_labels = resolve_l3_labels(folder_path, inputpath=plot_inputs, identifier=step_ident, fallback_labels=plot_labels, pair_groups=plot_groups)
@@ -2412,16 +2468,13 @@ if __name__ == '__main__':
             # Note: Uses PlotSelection.csv (supports 'Name' for custom y-axis labels, 'Units' for conversion, and 'Sort' for smallest-to-largest ordering)
             print('')
             error = 0
-            if list_shading_groups and list_input_pairs:
-                plot_inputs = list_input_pairs
-                plot_labels = list_labels_pairs
-                plot_groups = list_shading_groups
-                savefigpath = os.path.join(folder_path, 'L3PairsBarChart')
-            else:
-                plot_inputs = list_input_L3
-                plot_labels = list_labels_L3
-                plot_groups = None
-                savefigpath = os.path.join(folder_path, 'L3BarChart')
+            plot_inputs, plot_labels, plot_groups, savefigpath, plot_mode = _select_plot_mode(
+                folder_path, 'L3PairsBarChart', 'L3BarChart',
+                list_input_L3, list_labels_L3, list_input_pairs, list_labels_pairs, list_shading_groups
+            )
+            if plot_mode is None:
+                print('Plot cancelled, returning to main menu.')
+                continue
             parameterpath = os.path.join(folder_path, 'PlotSelection.csv')
             step_ident = get_plot_identifier(parameterpath, default='name')
             plot_labels = resolve_l3_labels(folder_path, inputpath=plot_inputs, identifier=step_ident, fallback_labels=plot_labels, pair_groups=plot_groups)
@@ -2440,16 +2493,13 @@ if __name__ == '__main__':
             # Note: Uses interactive variable selection; TODO: support display name mapping for y-axis label
             print('')
             error = 0
-            if list_shading_groups and list_input_pairs:
-                plot_inputs = list_input_pairs
-                plot_labels = list_labels_pairs
-                plot_groups = list_shading_groups
-                savefigpath = os.path.join(folder_path, 'L3PairsScatterPlot')
-            else:
-                plot_inputs = list_input_L3
-                plot_labels = list_labels_L3
-                plot_groups = None
-                savefigpath = os.path.join(folder_path, 'L3ScatterPlot')
+            plot_inputs, plot_labels, plot_groups, savefigpath, plot_mode = _select_plot_mode(
+                folder_path, 'L3PairsScatterPlot', 'L3ScatterPlot',
+                list_input_L3, list_labels_L3, list_input_pairs, list_labels_pairs, list_shading_groups
+            )
+            if plot_mode is None:
+                print('Plot cancelled, returning to main menu.')
+                continue
             parameterpath = os.path.join(folder_path, 'PlotSelection.csv')
             step_ident = get_plot_identifier(parameterpath, default='name')
             plot_labels = resolve_l3_labels(folder_path, inputpath=plot_inputs, identifier=step_ident, fallback_labels=plot_labels, pair_groups=plot_groups)
@@ -2468,16 +2518,13 @@ if __name__ == '__main__':
             # Note: Uses PlotSelection.csv (supports 'Name' for custom y-axis labels, 'Units' for conversion, and 'Sort' for smallest-to-largest ordering)
             print('')
             error = 0
-            if list_shading_groups and list_input_pairs:
-                plot_inputs = list_input_pairs
-                plot_labels = list_labels_pairs
-                plot_groups = list_shading_groups
-                savefigpath = os.path.join(folder_path, 'L3PairsScatterPlot')
-            else:
-                plot_inputs = list_input_L3
-                plot_labels = list_labels_L3
-                plot_groups = None
-                savefigpath = os.path.join(folder_path, 'L3ScatterPlot')
+            plot_inputs, plot_labels, plot_groups, savefigpath, plot_mode = _select_plot_mode(
+                folder_path, 'L3PairsScatterPlot', 'L3ScatterPlot',
+                list_input_L3, list_labels_L3, list_input_pairs, list_labels_pairs, list_shading_groups
+            )
+            if plot_mode is None:
+                print('Plot cancelled, returning to main menu.')
+                continue
             parameterpath = os.path.join(folder_path, 'PlotSelection.csv')
             step_ident = get_plot_identifier(parameterpath, default='name')
             plot_labels = resolve_l3_labels(folder_path, inputpath=plot_inputs, identifier=step_ident, fallback_labels=plot_labels, pair_groups=plot_groups)
@@ -2496,15 +2543,21 @@ if __name__ == '__main__':
             # Note: Uses SubplotSelection.csv; TODO: support 'Name' column for custom y-axis labels
             print('')
             error = 0
-            savefigpath = os.path.join(folder_path, 'L3SubplotScatterPlot.png')
+            plot_inputs, plot_labels, plot_groups, savefigpath, plot_mode = _select_plot_mode(
+                folder_path, 'L3PairsSubplotScatterPlot.png', 'L3SubplotScatterPlot.png',
+                list_input_L3, list_labels_L3, list_input_pairs, list_labels_pairs, list_shading_groups
+            )
+            if plot_mode is None:
+                print('Plot cancelled, returning to main menu.')
+                continue
             parameterpath = os.path.join(folder_path, 'SubplotSelection.csv')
             plot_sel_cand = os.path.join(folder_path, 'PlotSelection.csv')
             step_ident = get_plot_identifier(plot_sel_cand, default='name')
-            step_labels_L3 = resolve_l3_labels(folder_path, inputpath=list_input_L3, identifier=step_ident, fallback_labels=list_labels_L3, pair_groups=list_pair_groups)
+            plot_labels = resolve_l3_labels(folder_path, inputpath=plot_inputs, identifier=step_ident, fallback_labels=plot_labels, pair_groups=plot_groups)
 
             try:
                 # Subplots pair grouping and shading is deferred pending additional testing
-                LEMS_subplotscatterplot(list_input_L3, parameterpath, savefigpath, main_logpath, labels=step_labels_L3, pair_groups=list_pair_groups)
+                LEMS_subplotscatterplot(plot_inputs, parameterpath, savefigpath, main_logpath, labels=plot_labels, pair_groups=plot_groups)
             except Exception as e:  # If error in called functions, return error but don't quit
                 _log_step_error(var, funs[int(var)-1], 'cross-test', main_logpath, str(e), traceback.format_exc(), main_logpath, logs)
                 error = 1
@@ -2514,16 +2567,13 @@ if __name__ == '__main__':
             # Note: Uses PlotSelection.csv (Axis='X'/'Y', optional 'R2') and XYPlotGroups.csv (Group/Color/Marker/Include)
             print('')
             error = 0
-            if list_shading_groups and list_input_pairs:
-                plot_inputs = list_input_pairs
-                plot_labels = list_labels_pairs
-                plot_groups = list_shading_groups
-                savefigpath = os.path.join(folder_path, 'L3PairsXYScatterPlot')
-            else:
-                plot_inputs = list_input_L3
-                plot_labels = list_labels_L3
-                plot_groups = None
-                savefigpath = os.path.join(folder_path, 'L3XYScatterPlot')
+            plot_inputs, plot_labels, plot_groups, savefigpath, plot_mode = _select_plot_mode(
+                folder_path, 'L3PairsXYScatterPlot', 'L3XYScatterPlot',
+                list_input_L3, list_labels_L3, list_input_pairs, list_labels_pairs, list_shading_groups
+            )
+            if plot_mode is None:
+                print('Plot cancelled, returning to main menu.')
+                continue
             parameterpath = os.path.join(folder_path, 'PlotSelection.csv')
             groupspath = os.path.join(folder_path, 'XYPlotGroups.csv')
             step_ident = get_plot_identifier(parameterpath, default='name')
