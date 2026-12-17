@@ -14,9 +14,11 @@ if LEMS_DIR not in sys.path:
 
 from LEMSDataCruncher_L3 import _select_plot_mode
 from LEMS_PairsPlotHelper import (
+    get_sorted_group_indices,
     get_sorted_indices_with_pairs,
     load_plot_selection_csv,
     load_step22_pair_diffs,
+    normalize_sort_order,
 )
 
 
@@ -192,6 +194,80 @@ class TestPlotModePrompt(unittest.TestCase):
         )
         self.assertEqual(sort_mode_pairs, 'full_pairs')
         self.assertEqual(pair_idxs, [0, 1, 2])
+
+    def test_normalize_sort_order(self):
+        for val in ('smallest', 'Smallest', 'small', 'asc', 'ASCENDING'):
+            self.assertEqual(normalize_sort_order(val), 'asc')
+        for val in ('largest', 'Largest', 'large', 'big', 'biggest', 'desc', 'DESCENDING'):
+            self.assertEqual(normalize_sort_order(val), 'desc')
+        for val in ('', None, 'none', 'alphabetical', 123):
+            self.assertIsNone(normalize_sort_order(val))
+
+    def test_largest_to_smallest_sorting_plain_partial_and_nan(self):
+        # Single numeric values with NaN / None / empty at the end in both directions
+        vals = [10.0, float('nan'), 30.0, '', 20.0, None]
+        self.assertEqual(get_sorted_group_indices(vals, sort_order='Largest'), [2, 4, 0, 1, 3, 5])
+        self.assertEqual(get_sorted_group_indices(vals, sort_order='desc'), [2, 4, 0, 1, 3, 5])
+        self.assertEqual(get_sorted_group_indices(vals, sort_order='Smallest'), [0, 4, 2, 1, 3, 5])
+
+        # List-of-values (e.g. box/scatter plots) sorted by group mean descending, empty list at end
+        list_vals = [[10.0, 12.0], [], [25.0, 35.0], [18.0, 22.0]]
+        ordered, _, mode = get_sorted_indices_with_pairs(list_vals, sort_order='Largest', pair_groups=None)
+        self.assertEqual(mode, 'plain')
+        self.assertEqual(ordered, [2, 3, 0, 1])
+
+        # Full pairs preserves original order
+        full_pairs = [
+            {'name': 'P1', 'start': 0, 'end': 1, 'indices': [0, 1], 'data_key': 'd0/1'},
+            {'name': 'P2', 'start': 2, 'end': 3, 'indices': [2, 3], 'data_key': 'd2/3'},
+        ]
+        ordered_full, _, mode_full = get_sorted_indices_with_pairs(
+            list_vals, sort_order='Largest', pair_groups=full_pairs
+        )
+        self.assertEqual(mode_full, 'full_pairs')
+        self.assertEqual(ordered_full, [0, 1, 2, 3])
+
+        # Partial pairs pins explicit pair on left and sorts remaining descending on right
+        partial_pairs = [{'name': 'P1', 'start': 0, 'end': 1, 'indices': [0, 1], 'data_key': 'd0/1'}]
+        partial_vals = [5.0, 8.0, 10.0, float('nan'), 30.0, 20.0]
+        ordered_partial, remapped, mode_partial = get_sorted_indices_with_pairs(
+            partial_vals, sort_order='Largest', pair_groups=partial_pairs
+        )
+        self.assertEqual(mode_partial, 'partial_pairs')
+        self.assertEqual(ordered_partial, [0, 1, 4, 5, 2, 3])
+        self.assertEqual(remapped[0]['indices'], [0, 1])
+
+    def test_load_plot_selection_csv_largest_single_and_dual(self):
+        with tempfile.TemporaryDirectory() as tmpdir:
+            csv_path = os.path.join(tmpdir, 'PlotSelection.csv')
+            with open(csv_path, 'w', newline='', encoding='utf-8') as f:
+                writer = csv.writer(f)
+                writer.writerow(['Variable', 'Plotted', 'Name', 'Units', 'Axis', 'Plot Number', 'Sort'])
+                writer.writerow(['CO_mass', '1', 'CO', 'g', '', '', 'largest'])
+                writer.writerow(['PM_mass', '1', 'PM', 'mg', 'Left', '1', 'desc'])
+                writer.writerow(['Eff', '1', 'Efficiency', '%', 'Right', '1', ''])
+                writer.writerow(['Temp', '1', 'Temp', 'C', 'Left', '2', ''])
+                writer.writerow(['Fuel', '1', 'Fuel', 'g', 'Right', '2', 'Largest'])
+
+            _, _, _, plot_configs, sort_orders, _ = load_plot_selection_csv(
+                csv_path, return_plot_configs=True, return_sort=True, return_pct_diff=True
+            )
+            self.assertEqual(sort_orders['CO_mass'], 'largest')
+            self.assertEqual(normalize_sort_order(sort_orders['CO_mass']), 'desc')
+            self.assertEqual(sort_orders['PM_mass'], 'desc')
+            self.assertEqual(sort_orders['Fuel'], 'Largest')
+
+            dual_1 = next(c for c in plot_configs if c.get('plot_num') == '1')
+            self.assertEqual(dual_1['sort'], 'Largest')
+            self.assertEqual(dual_1['sort_var'], 'PM_mass')
+
+            dual_2 = next(c for c in plot_configs if c.get('plot_num') == '2')
+            self.assertEqual(dual_2['sort'], 'Largest')
+            self.assertEqual(dual_2['sort_var'], 'Fuel')
+
+            single_co = next(c for c in plot_configs if c.get('variable') == 'CO_mass')
+            self.assertEqual(single_co['sort'], 'largest')
+            self.assertEqual(normalize_sort_order(single_co['sort']), 'desc')
 
 
 if __name__ == '__main__':

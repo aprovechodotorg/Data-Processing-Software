@@ -2417,7 +2417,7 @@ if __name__ == '__main__':
             _finish_step(donelist, var, funs, error, main_logpath, logs)
 
         elif var == '24':  # create multiple boxplots at once (L3)
-            # Note: Uses PlotSelection.csv (supports 'Name' for custom y-axis labels, 'Units' for conversion, and 'Sort' for smallest-to-largest ordering)
+            # Note: Uses PlotSelection.csv (supports 'Name' for custom y-axis labels, 'Units' for conversion, and 'Sort' for smallest-to-largest or largest-to-smallest ordering)
             print('')
             error = 0
             plot_inputs, plot_labels, plot_groups, savefigpath, plot_mode = _select_plot_mode(
@@ -2465,7 +2465,7 @@ if __name__ == '__main__':
             _finish_step(donelist, var, funs, error, main_logpath, logs)
 
         elif var == '26':  # create multiple barcharts at once (L3)
-            # Note: Uses PlotSelection.csv (supports 'Name' for custom y-axis labels, 'Units' for conversion, and 'Sort' for smallest-to-largest ordering)
+            # Note: Uses PlotSelection.csv (supports 'Name' for custom y-axis labels, 'Units' for conversion, and 'Sort' for smallest-to-largest or largest-to-smallest ordering)
             print('')
             error = 0
             plot_inputs, plot_labels, plot_groups, savefigpath, plot_mode = _select_plot_mode(
@@ -2515,7 +2515,7 @@ if __name__ == '__main__':
             _finish_step(donelist, var, funs, error, main_logpath, logs)
 
         elif var == '28':  # create multiple scatter plots at once (L3)
-            # Note: Uses PlotSelection.csv (supports 'Name' for custom y-axis labels, 'Units' for conversion, and 'Sort' for smallest-to-largest ordering)
+            # Note: Uses PlotSelection.csv (supports 'Name' for custom y-axis labels, 'Units' for conversion, and 'Sort' for smallest-to-largest or largest-to-smallest ordering)
             print('')
             error = 0
             plot_inputs, plot_labels, plot_groups, savefigpath, plot_mode = _select_plot_mode(

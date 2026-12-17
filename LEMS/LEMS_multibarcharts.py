@@ -34,6 +34,7 @@ from LEMS_PairsPlotHelper import (
     convert_value,
     get_sorted_group_indices,
     get_sorted_indices_with_pairs,
+    normalize_sort_order,
     has_pair_header_titles,
     get_pair_header_top_margin,
     get_pair_header_legend_y,
@@ -396,13 +397,14 @@ def LEMS_multibarcharts(inputpath, parameterspath, savefigpath, logpath, labels=
             plot_tests = resolve_l3_labels(folder_path, inputpath=inputpath, identifier=plot_ident, fallback_labels=test, pair_groups=pair_groups)
 
             var_sort = cfg['sort'] if 'sort' in cfg else sort_orders.get(selected_variable, '')
-            is_smallest = var_sort.strip().lower() in ('smallest', 'small', 'asc', 'ascending')
+            sort_dir = normalize_sort_order(var_sort)
+            sort_desc = 'largest to smallest' if sort_dir == 'desc' else 'smallest to largest'
             sorted_indices, remapped_pair_groups, sort_mode = get_sorted_indices_with_pairs(
                 plot_data, sort_order=var_sort, pair_groups=pair_groups, inputpaths=inputpath
             )
             plot_pair_groups = remapped_pair_groups
 
-            if sort_mode == 'full_pairs' and is_smallest:
+            if sort_mode == 'full_pairs' and sort_dir is not None:
                 line = f"Notice: Sorting is not available in pairs mode for '{selected_variable}'; preserving pair group order."
                 print(line)
                 logs.append(line)
@@ -411,12 +413,12 @@ def LEMS_multibarcharts(inputpath, parameterspath, savefigpath, logpath, labels=
                     plot_tests = [plot_tests[i] for i in sorted_indices]
                     plot_data = [plot_data[i] for i in sorted_indices]
                     plot_conf = [plot_conf[i] for i in sorted_indices]
-                if sort_mode == 'partial_pairs' and is_smallest:
-                    line = f"Pinned pair group(s) on the left and sorted remaining test groups for '{selected_variable}' from smallest to largest."
+                if sort_mode == 'partial_pairs' and sort_dir is not None:
+                    line = f"Pinned pair group(s) on the left and sorted remaining test groups for '{selected_variable}' from {sort_desc}."
                     print(line)
                     logs.append(line)
-                elif sort_mode == 'plain' and is_smallest:
-                    line = f"Sorted test groups for '{selected_variable}' from smallest to largest (left to right)."
+                elif sort_mode == 'plain' and sort_dir is not None:
+                    line = f"Sorted test groups for '{selected_variable}' from {sort_desc} (left to right)."
                     print(line)
                     logs.append(line)
 
@@ -470,14 +472,15 @@ def LEMS_multibarcharts(inputpath, parameterspath, savefigpath, logpath, labels=
 
             var_sort = cfg.get('sort', '')
             sort_metric = cfg.get('sort_var', '')
-            is_smallest = var_sort.strip().lower() in ('smallest', 'small', 'asc', 'ascending')
+            sort_dir = normalize_sort_order(var_sort)
+            sort_desc = 'largest to smallest' if sort_dir == 'desc' else 'smallest to largest'
             target_data = plot_data_r if sort_metric == var_right else plot_data_l
             sorted_indices, remapped_pair_groups, sort_mode = get_sorted_indices_with_pairs(
                 target_data, sort_order=var_sort, pair_groups=pair_groups, inputpaths=inputpath
             )
             plot_pair_groups = remapped_pair_groups
 
-            if sort_mode == 'full_pairs' and is_smallest:
+            if sort_mode == 'full_pairs' and sort_dir is not None:
                 line = f"Notice: Sorting is not available in pairs mode for Plot {cfg.get('plot_num', '')}; preserving pair group order."
                 print(line)
                 logs.append(line)
@@ -488,12 +491,12 @@ def LEMS_multibarcharts(inputpath, parameterspath, savefigpath, logpath, labels=
                     plot_conf_l = [plot_conf_l[i] for i in sorted_indices]
                     plot_data_r = [plot_data_r[i] for i in sorted_indices]
                     plot_conf_r = [plot_conf_r[i] for i in sorted_indices]
-                if sort_mode == 'partial_pairs' and is_smallest:
-                    line = f"Pinned pair group(s) on the left and sorted remaining test groups for Plot {cfg.get('plot_num', '')} by '{sort_metric}' from smallest to largest."
+                if sort_mode == 'partial_pairs' and sort_dir is not None:
+                    line = f"Pinned pair group(s) on the left and sorted remaining test groups for Plot {cfg.get('plot_num', '')} by '{sort_metric}' from {sort_desc}."
                     print(line)
                     logs.append(line)
-                elif sort_mode == 'plain' and is_smallest:
-                    line = f"Sorted test groups for Plot {cfg.get('plot_num', '')} by '{sort_metric}' from smallest to largest (left to right)."
+                elif sort_mode == 'plain' and sort_dir is not None:
+                    line = f"Sorted test groups for Plot {cfg.get('plot_num', '')} by '{sort_metric}' from {sort_desc} (left to right)."
                     print(line)
                     logs.append(line)
 

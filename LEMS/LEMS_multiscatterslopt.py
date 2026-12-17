@@ -40,6 +40,7 @@ from LEMS_PairsPlotHelper import (
     merge_lp_cut_data_for_group,
     get_sorted_group_indices,
     get_sorted_indices_with_pairs,
+    normalize_sort_order,
     has_pair_header_titles,
     get_pair_header_top_margin,
     get_pair_header_legend_y,
@@ -655,14 +656,15 @@ def LEMS_multiscaterplots(inputpath, parameterspath, savefigpath, logpath, label
             plot_points = list(points_per_group)
 
             var_sort = cfg['sort'] if 'sort' in cfg else sort_orders.get(selected_variable, '')
-            is_smallest = var_sort.strip().lower() in ('smallest', 'small', 'asc', 'ascending')
+            sort_dir = normalize_sort_order(var_sort)
+            sort_desc = 'largest to smallest' if sort_dir == 'desc' else 'smallest to largest'
             series_vals = [p[0] for p in plot_points]
             sorted_indices, remapped_pair_groups, sort_mode = get_sorted_indices_with_pairs(
                 series_vals, sort_order=var_sort, pair_groups=pair_groups, inputpaths=inputpath
             )
             plot_pair_groups = remapped_pair_groups
 
-            if sort_mode == 'full_pairs' and is_smallest:
+            if sort_mode == 'full_pairs' and sort_dir is not None:
                 line = f"Notice: Sorting is not available in pairs mode for '{var_key_clean}'; preserving pair group order."
                 print(line)
                 logs.append(line)
@@ -670,12 +672,12 @@ def LEMS_multiscaterplots(inputpath, parameterspath, savefigpath, logpath, label
                 if sorted_indices != list(range(len(plot_tests))):
                     plot_tests = [plot_tests[i] for i in sorted_indices]
                     plot_points = [plot_points[i] for i in sorted_indices]
-                if sort_mode == 'partial_pairs' and is_smallest:
-                    line = f"Pinned pair group(s) on the left and sorted remaining test groups for '{var_key_clean}' from smallest to largest."
+                if sort_mode == 'partial_pairs' and sort_dir is not None:
+                    line = f"Pinned pair group(s) on the left and sorted remaining test groups for '{var_key_clean}' from {sort_desc}."
                     print(line)
                     logs.append(line)
-                elif sort_mode == 'plain' and is_smallest:
-                    line = f"Sorted test groups for '{var_key_clean}' from smallest to largest (left to right)."
+                elif sort_mode == 'plain' and sort_dir is not None:
+                    line = f"Sorted test groups for '{var_key_clean}' from {sort_desc} (left to right)."
                     print(line)
                     logs.append(line)
 
@@ -777,7 +779,8 @@ def LEMS_multiscaterplots(inputpath, parameterspath, savefigpath, logpath, label
 
             var_sort = cfg.get('sort', '')
             sort_metric = cfg.get('sort_var', '')
-            is_smallest = var_sort.strip().lower() in ('smallest', 'small', 'asc', 'ascending')
+            sort_dir = normalize_sort_order(var_sort)
+            sort_desc = 'largest to smallest' if sort_dir == 'desc' else 'smallest to largest'
             target_points = plot_points_r if sort_metric in (var_right, lookup_var_r) else plot_points_l
             series_vals = [p[0] for p in target_points]
             sorted_indices, remapped_pair_groups, sort_mode = get_sorted_indices_with_pairs(
@@ -785,7 +788,7 @@ def LEMS_multiscaterplots(inputpath, parameterspath, savefigpath, logpath, label
             )
             plot_pair_groups = remapped_pair_groups
 
-            if sort_mode == 'full_pairs' and is_smallest:
+            if sort_mode == 'full_pairs' and sort_dir is not None:
                 line = f"Notice: Sorting is not available in pairs mode for Plot {cfg.get('plot_num', '')}; preserving pair group order."
                 print(line)
                 logs.append(line)
@@ -794,12 +797,12 @@ def LEMS_multiscaterplots(inputpath, parameterspath, savefigpath, logpath, label
                     plot_tests = [plot_tests[i] for i in sorted_indices]
                     plot_points_l = [plot_points_l[i] for i in sorted_indices]
                     plot_points_r = [plot_points_r[i] for i in sorted_indices]
-                if sort_mode == 'partial_pairs' and is_smallest:
-                    line = f"Pinned pair group(s) on the left and sorted remaining test groups for Plot {cfg.get('plot_num', '')} by '{sort_metric}' from smallest to largest."
+                if sort_mode == 'partial_pairs' and sort_dir is not None:
+                    line = f"Pinned pair group(s) on the left and sorted remaining test groups for Plot {cfg.get('plot_num', '')} by '{sort_metric}' from {sort_desc}."
                     print(line)
                     logs.append(line)
-                elif sort_mode == 'plain' and is_smallest:
-                    line = f"Sorted test groups for Plot {cfg.get('plot_num', '')} by '{sort_metric}' from smallest to largest (left to right)."
+                elif sort_mode == 'plain' and sort_dir is not None:
+                    line = f"Sorted test groups for Plot {cfg.get('plot_num', '')} by '{sort_metric}' from {sort_desc} (left to right)."
                     print(line)
                     logs.append(line)
 
@@ -859,15 +862,16 @@ def LEMS_multiscaterplots(inputpath, parameterspath, savefigpath, logpath, label
 
         sort_a = sort_orders.get(var_a, '').strip()
         sort_b = sort_orders.get(var_b, '').strip()
-        pair_sort = sort_a if sort_a.lower() in ('smallest', 'small', 'asc', 'ascending') else sort_b
-        is_smallest = pair_sort.lower() in ('smallest', 'small', 'asc', 'ascending')
+        pair_sort = sort_a if normalize_sort_order(sort_a) is not None else sort_b
+        sort_dir = normalize_sort_order(pair_sort)
+        sort_desc = 'largest to smallest' if sort_dir == 'desc' else 'smallest to largest'
         series_vals = [p[0] for p in plot_points]
         sorted_indices, remapped_pair_groups, sort_mode = get_sorted_indices_with_pairs(
             series_vals, sort_order=pair_sort, pair_groups=pair_groups, inputpaths=inputpath
         )
         plot_pair_groups = remapped_pair_groups
 
-        if sort_mode == 'full_pairs' and is_smallest:
+        if sort_mode == 'full_pairs' and sort_dir is not None:
             line = f"Notice: Sorting is not available in pairs mode for combined plot '{plot_identifier}'; preserving pair group order."
             print(line)
             logs.append(line)
@@ -875,12 +879,12 @@ def LEMS_multiscaterplots(inputpath, parameterspath, savefigpath, logpath, label
             if sorted_indices != list(range(len(plot_tests))):
                 plot_tests = [plot_tests[i] for i in sorted_indices]
                 plot_points = [plot_points[i] for i in sorted_indices]
-            if sort_mode == 'partial_pairs' and is_smallest:
-                line = f"Pinned pair group(s) on the left and sorted remaining test groups for combined plot '{plot_identifier}' from smallest to largest."
+            if sort_mode == 'partial_pairs' and sort_dir is not None:
+                line = f"Pinned pair group(s) on the left and sorted remaining test groups for combined plot '{plot_identifier}' from {sort_desc}."
                 print(line)
                 logs.append(line)
-            elif sort_mode == 'plain' and is_smallest:
-                line = f"Sorted test groups for combined plot '{plot_identifier}' from smallest to largest (left to right)."
+            elif sort_mode == 'plain' and sort_dir is not None:
+                line = f"Sorted test groups for combined plot '{plot_identifier}' from {sort_desc} (left to right)."
                 print(line)
                 logs.append(line)
 

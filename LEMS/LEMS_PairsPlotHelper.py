@@ -1,6 +1,7 @@
 # Helper utilities for pair-aware plotting in LEMS L3 (Steps 23-29)
 import os
 import csv
+import math
 import textwrap
 import matplotlib
 import matplotlib.pyplot as plt
@@ -822,8 +823,11 @@ def ensure_plot_selection_csv(parameterspath, names, units=None):
             sort_val = ''
             if col_sort is not None and len(r) > col_sort:
                 cand_sort = r[col_sort].strip()
-                if cand_sort.lower() in ('smallest', 'small', 'asc', 'ascending'):
+                sort_dir = normalize_sort_order(cand_sort)
+                if sort_dir == 'asc':
                     sort_val = 'Smallest'
+                elif sort_dir == 'desc':
+                    sort_val = 'Largest'
                 elif cand_sort and cand_sort.lower() not in ('0', 'none', 'nan', 'null', 'no'):
                     sort_val = cand_sort.capitalize()
 
@@ -1013,7 +1017,7 @@ def load_plot_selection_csv(parameterspath, return_plot_configs=False, return_so
            'pct_diff_left': bool, 'pct_diff_right': bool}
         - {'type': 'single', 'plot_num': str, 'variable': var, 'axis': str, 'sort': str, 'gradient': str,
            'outlier': str, 'pct_diff': bool}
-      sort_orders (if return_sort=True): dict mapping variable name -> sort order (e.g. 'Smallest')
+      sort_orders (if return_sort=True): dict mapping variable name -> sort order (e.g. 'Smallest' or 'Largest')
       pct_diff_flags (if return_pct_diff=True): dict mapping variable name -> bool (% Diff enabled)
     """
     plotnames = []
@@ -1451,11 +1455,13 @@ def load_plot_selection_csv(parameterspath, return_plot_configs=False, return_so
 
                     plot_sort = ''
                     sort_var = ''
-                    if sort_l.lower() in ('smallest', 'small', 'asc', 'ascending'):
-                        plot_sort = 'Smallest'
+                    dir_l = normalize_sort_order(sort_l)
+                    dir_r = normalize_sort_order(sort_r)
+                    if dir_l is not None:
+                        plot_sort = 'Smallest' if dir_l == 'asc' else 'Largest'
                         sort_var = l_var
-                    elif sort_r.lower() in ('smallest', 'small', 'asc', 'ascending'):
-                        plot_sort = 'Smallest'
+                    elif dir_r is not None:
+                        plot_sort = 'Smallest' if dir_r == 'asc' else 'Largest'
                         sort_var = r_var
 
                     show_pct = pct_diff_l or pct_diff_r
@@ -2359,22 +2365,41 @@ def configure_figure_save_defaults(fig, savefigpath):
         pass
 
 
-def _get_sort_metric_val(item):
+def normalize_sort_order(sort_order):
+    """
+    Normalizes a PlotSelection.csv Sort value to 'asc', 'desc', or None.
+    """
+    if not sort_order or not isinstance(sort_order, str):
+        return None
+    s = sort_order.strip().lower()
+    if s in ('smallest', 'small', 'asc', 'ascending'):
+        return 'asc'
+    if s in ('largest', 'large', 'big', 'biggest', 'desc', 'descending'):
+        return 'desc'
+    return None
+
+
+def _get_sort_metric_val(item, descending=False):
     if isinstance(item, (list, tuple)):
         valid = []
         for x in item:
             try:
                 if x is not None and str(x).strip().lower() not in ('nan', '', 'none', 'null'):
-                    valid.append(float(x))
+                    val = float(x)
+                    if not math.isnan(val):
+                        valid.append(val)
             except (ValueError, TypeError):
                 pass
         if valid:
-            return (0, sum(valid) / len(valid))
+            avg = sum(valid) / len(valid)
+            return (0, -avg if descending else avg)
         return (1, 0)
     else:
         try:
             if item is not None and str(item).strip().lower() not in ('nan', '', 'none', 'null'):
-                return (0, float(item))
+                val = float(item)
+                if not math.isnan(val):
+                    return (0, -val if descending else val)
         except (ValueError, TypeError):
             pass
         return (1, 0)
@@ -2386,6 +2411,8 @@ def get_sorted_group_indices(series_values, sort_order=None, pair_groups=None):
     - If pair_groups is present and non-empty, sorting is disabled (returns original order).
     - If sort_order is 'smallest' (or 'ascending', etc.), returns indices sorted from
       smallest to largest value from left to right.
+    - If sort_order is 'largest' (or 'descending', etc.), returns indices sorted from
+      largest to smallest value from left to right.
     - series_values is a list corresponding to each test group. Each element can be:
         - a single numeric value (e.g. average/mean for bar charts)
         - a list/array of numeric values (e.g. data points for box plots / scatter plots)
@@ -2398,25 +2425,23 @@ def get_sorted_group_indices(series_values, sort_order=None, pair_groups=None):
     if pair_groups:
         return original_indices
 
-    if not sort_order or not isinstance(sort_order, str):
+    direction = normalize_sort_order(sort_order)
+    if direction is None:
         return original_indices
 
-    s = sort_order.strip().lower()
-    if s not in ('smallest', 'small', 'asc', 'ascending'):
-        return original_indices
-
-    return sorted(original_indices, key=lambda idx: _get_sort_metric_val(series_values[idx]))
+    descending = (direction == 'desc')
+    return sorted(original_indices, key=lambda idx: _get_sort_metric_val(series_values[idx], descending=descending))
 
 
 def get_sorted_indices_with_pairs(series_values, sort_order=None, pair_groups=None, inputpaths=None):
     """
     Orders test groups supporting three modes:
-      1. Plain mode (no explicit pair/test groups): sorts all groups if sort_order is ascending.
+      1. Plain mode (no explicit pair/test groups): sorts all groups if sort_order is ascending or descending.
       2. Full pairs mode (all groups belong to explicit pairs/groups): preserves original order.
       3. Partial pairs / "pair against all" mode (some groups are explicitly paired/grouped and
          remaining groups are ungrouped): pins explicit pair/group indices on the left, deduplicates
          remaining ungrouped indices by path (excluding paths already in explicit groups), and
-         sorts the remaining indices on the right when sort_order is ascending.
+         sorts the remaining indices on the right when sort_order is ascending or descending.
 
     Returns:
       (ordered_indices, remapped_pair_groups, mode)
@@ -2461,9 +2486,10 @@ def get_sorted_indices_with_pairs(series_values, sort_order=None, pair_groups=No
             seen_paths.add(pk)
         deduped_unpaired.append(i)
 
-    is_ascending = isinstance(sort_order, str) and sort_order.strip().lower() in ('smallest', 'small', 'asc', 'ascending')
-    if is_ascending:
-        deduped_unpaired = sorted(deduped_unpaired, key=lambda idx: _get_sort_metric_val(series_values[idx]))
+    direction = normalize_sort_order(sort_order)
+    if direction is not None:
+        descending = (direction == 'desc')
+        deduped_unpaired = sorted(deduped_unpaired, key=lambda idx: _get_sort_metric_val(series_values[idx], descending=descending))
 
     ordered_indices = pinned_indices + deduped_unpaired
     old_to_new = {old_idx: new_idx for new_idx, old_idx in enumerate(ordered_indices)}
