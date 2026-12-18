@@ -23,6 +23,16 @@ import pandas as pd
 from easygui import *
 import os
 import csv
+import shutil
+import subprocess
+import sys
+from LEMS_L2FileSelector import (
+    dedupe_paths_by_dir,
+    find_test_input_files,
+    read_saved_l2_paths,
+    select_test_files_gui,
+    write_saved_l2_paths,
+)
 from LEMS_ISOReport import LEMS_ISOReport
 from LEMS_MakeInputFile_EnergyCalcs import LEMS_MakeInputFile_EnergyCalcs
 from LEMS_EnergyCalcs_ISO import LEMS_EnergyCalcs
@@ -62,7 +72,7 @@ output = button2
 inputmode = input("Enter cli for command line interface or default to graphical user interface.\n")
 if inputmode == "cli":
     # Prompt user for folder path
-    folder_path = input("Enter folder path: ")
+    folder_path = input("Enter folder path: ").strip().strip('"').strip("'")
 
     # Initialize list to store file paths
     list_input = []
@@ -70,11 +80,8 @@ if inputmode == "cli":
     # Check if DataEntrySheetFilePaths.csv already exists in main folder
     csv_file_path = os.path.join(folder_path, 'DataEntrySheetFilePaths.csv')
     if os.path.exists(csv_file_path):
-        # If the CSV file exists, read in the file paths
-        with open(csv_file_path, 'r', newline='') as csvfile:
-            reader = csv.reader(csvfile)
-            for row in reader:
-                list_input.append(row[0])
+        # If the CSV file exists, read in the deduplicated file paths
+        list_input = dedupe_paths_by_dir(read_saved_l2_paths(folder_path, 'DataEntrySheetFilePaths.csv'))
 
         # Print the existing file paths and prompt the user to edit if desired
         print("DataEntrySheetFilePaths.csv exists in main folder")
@@ -84,198 +91,48 @@ if inputmode == "cli":
         edit_csv = input("Run all tests listed? (y/n): ")
         if edit_csv.lower() == 'n':
             input("Edit DataEntrySheetFilePaths.csv in main folder and save. Press enter when done.")
-            # Clear the list of file paths
-            list_input = []
             # Read in the updated file paths
-            with open(csv_file_path, 'r', newline='') as csvfile:
-                reader = csv.reader(csvfile)
-                for row in reader:
-                    list_input.append(row[0])
+            list_input = dedupe_paths_by_dir(read_saved_l2_paths(folder_path, 'DataEntrySheetFilePaths.csv'))
     else:
         print("DataEntrySheetFilePaths.csv file not found. A new CSV file will be created.")
-        # Iterate over subfolders in folder_path - first look for cli data entry
-        for dirpath, dirnames, filenames in os.walk(folder_path):
-            # Iterate over files in subfolder
-            for filename in filenames:
-                # Check if file name ends with '_DataEntrySheet'
-                if filename.endswith('_DataEntrysheet.xlsx'):
-                    # Get full file path
-                    file_path = os.path.join(dirpath, filename)
-                    # Add file path to list
-                    list_input.append(file_path)
-
-        if len(list_input) == 0:
-            # Iterate over subfolders in folder_path - then look for gui data entry
-            for dirpath, dirnames, filenames in os.walk(folder_path):
-                # Iterate over files in subfolder
-                for filename in filenames:
-                    # Check if file name ends with '_DataEntrySheet'
-                    if filename.endswith('_EnergyInputs.csv'):
-                        # Get full file path
-                        file_path = os.path.join(dirpath, filename)
-                        # Add file path to list
-                        list_input.append(file_path)
-
-        if len(list_input) >= 1:
-            # Print the existing file paths and prompt the user to edit if desired
-            print(len(list_input))
-            print("Data entry sheets found:")
-            for path in list_input:
-                print(path)
-            edit_csv = input("Run all tests listed? (y/n): ")
-        else:  # Look one subdirectory deeper
-            for dirpath, dirnames, filenames in os.walk(folder_path):
-                # Iterate over subfolders in each subfolder
-                for subdirname in dirnames:
-                    for sub_dirpath, sub_dirnames, sub_filenames in os.walk(os.path.join(dirpath, subdirname)):
-                        # Iterate over files in sub-subfolder
-                        for filename in sub_filenames:
-                            # Check if file name ends with '_DataEntrySheet'
-                            if filename.endswith('_DataEntrySheet.xlsx'):
-                                # Get full file path
-                                file_path = os.path.join(sub_dirpath, filename)
-                                # Add file path to list if not already in list
-                                if file_path not in list_input:
-                                    list_input.append(file_path)
-            # Print the existing file paths and prompt the user to edit if desired
-            print("Data entry sheets found:")
-            for path in list_input:
-                print(path)
-            edit_csv = input("Run all tests listed? (y/n): ")
-        if len(list_input) == 0:
-            for dirpath, dirnames, filenames in os.walk(folder_path):
-                # Iterate over subfolders in each subfolder
-                for subdirname in dirnames:
-                    sub_dirpath = os.path.join(dirpath, subdirname)
-                    for sub_subdirname in os.listdir(sub_dirpath):
-                        sub_subdirpath = os.path.join(sub_dirpath, sub_subdirname)
-                        # Iterate over files in sub-sub-subfolder
-                        for filename in os.listdir(sub_subdirpath):
-                            # Check if file name ends with '_DataEntrySheet'
-                            if filename.endswith('_DataEntrySheet.xlsx'):
-                                # Get full file path
-                                file_path = os.path.join(sub_subdirpath, filename)
-                                # Add file path to list if not already in list
-                                if file_path not in list_input:
-                                    list_input.append(file_path)
-            print("Data entry sheets found:")
-            for path in list_input:
-                print(path)
-            edit_csv = input("Run all tests listed? (y/n): ")
-        # Write file paths to csv in main folder
-        csv_file_path = os.path.join(folder_path, 'DataEntrySheetFilePaths.csv')
-        with open(csv_file_path, 'w', newline='') as csvfile:
-            writer = csv.writer(csvfile)
-            for file_path in list_input:
-                writer.writerow([file_path])
+        list_input = find_test_input_files(folder_path)
+        print(len(list_input))
+        print("Data entry sheets / EnergyInputs found:")
+        for path in list_input:
+            print(path)
+        write_saved_l2_paths(folder_path, list_input, 'DataEntrySheetFilePaths.csv')
+        edit_csv = input("Run all tests listed? (y/n): ")
         if edit_csv.lower() == 'n':
             input("Edit DataEntrySheetFilePaths.csv in main folder and save. Press enter when done.")
-            # Clear the list of file paths
-            list_input = []
             # Read in the updated file paths
-            with open(csv_file_path, 'r', newline='') as csvfile:
-                reader = csv.reader(csvfile)
-                for row in reader:
-                    list_input.append(row[0])
-
-    # Setting up lists to record the files
-    logs = []
-    list_filename = []
-    list_directory = []
-    list_testname = []
-    list_logname = []
-
-    i = 0
-    for x in list_input:
-        inputpath = list_input[i]
-        directory, filename = os.path.split(inputpath)
-        datadirectory, testname = os.path.split(directory)
-        logname = testname + '_log.txt'
-        logpath = os.path.join(directory, logname)
-        outputpath = os.path.join(directory, testname + '_FormattedData_L2.csv')
-        testnum = x
-        list_filename.append(filename)
-        list_directory.append(directory)
-        list_testname.append(testname)
-        list_logname.append(logname)
-        i = i + 1
-    '''
-    L3inputpaths = input("Input path to .csv file of test paths:\n")
-    # load input file
-    f = pd.read_csv(L3inputpaths, header=None)
-    for L3inputpath in f[0]:
-           list_input.append(L3inputpath)
-
-    i = 0
-    for x in list_input:
-
-           inputpath = list_input[i]
-           directory, filename = os.path.split(inputpath)
-           datadirectory, testname = os.path.split(directory)
-           logname = testname + '_log.txt'
-           logpath = os.path.join(directory, logname)
-           outputpath = os.path.join(directory, testname+'_FormattedData_L2.csv')
-           testnum = x
-           list_filename.append(filename)
-           list_directory.append(directory)
-           list_testname.append(testname)
-           list_logname.append(logname)
-           i = i+1
-    '''
+            list_input = dedupe_paths_by_dir(read_saved_l2_paths(folder_path, 'DataEntrySheetFilePaths.csv'))
 else:
-    # Prompt user to enter number of test runs done
-    # message to be displayed
-    text = "Enter number of test runs"
-    # window title
-    title = "gitrdone"
-    # default text
-    d_int = 1
-    #lower bound
-    lower = 0
-    #upperbound
-    upper = 999
-    # creating an enter box
-    testnum = integerbox(text, title, d_int, lower, upper)
-    # title for the message box
-    title = "gitrdone"
-    # creating a message
-    message = "Enterted Number : " + str(testnum)
-    # creating a message box
-    msg = msgbox(message, title)
+    folder_path, list_input = select_test_files_gui()
+    if not folder_path or not list_input:
+        print("No folder or test files selected. Exiting.")
+        sys.exit(0)
 
+if not list_input:
+    print("No test files found or selected. Exiting.")
+    sys.exit(0)
 
-    #Request data entry form for each test (ideally in the future this would just request the general folder and then find the entry form
-    testlen = [0] * testnum
-    #Need to fix this error handling later
+# Populate shared per-test lists for both CLI and GUI modes
+logs = []
+list_filename = []
+list_directory = []
+list_testname = []
+list_logname = []
 
-    #Ask for each data entry file for each test and record the file in lists
-    for x in testlen:
-        line = 'Select Data Entry Form for Test ' + str(x) + ':'
-        print(line)
-
-        inputpath = easygui.fileopenbox()
-        directory, filename = os.path.split(inputpath)
-        datadirectory, testname = os.path.split(directory)
-        logname = testname + '_log.txt'
-        logpath = os.path.join(directory, logname)
-        outputpath = os.path.join(directory, testname+'_FormattedData_L2.csv')
-        testnum = x
-        list_input.append(inputpath)
-        print(list_input[x])
-        list_filename.append(filename)
-        list_directory.append(directory)
-        list_testname.append(testname)
-        list_logname.append(logname)
-
-
-        #Show user selected files and confirm that the files selected are correct. If not, rerun while loop and ask to enter files again
-        #text = 'Are these the correct files? ' + str(list_filename)
-        #title = 'gitrdone'
-        #button_list = []
-        #button1 = 'Yes'
-        #button_list.append(button1)
-        #button_list.append(button2)
-        #output=buttonbox(text,title,button_list)
+for inputpath in list_input:
+    directory, filename = os.path.split(inputpath)
+    datadirectory, testname = os.path.split(directory)
+    logname = testname + '_log.txt'
+    logpath = os.path.join(directory, logname)
+    outputpath = os.path.join(directory, testname + '_FormattedData_L2.csv')
+    list_filename.append(filename)
+    list_directory.append(directory)
+    list_testname.append(testname)
+    list_logname.append(logname)
 
 #Run option menu to make output files for each test (Currently just energy calcs)
 
@@ -293,6 +150,7 @@ funs = ['plot raw data',
         'plot processed data',
         'create custom output table for each test',
         'compare processed data (unformatted) and create ISO report',
+        'create LaTeX report',
         'compare processed data (formatted)',
         'compare cut data (unformatted)',
         'create custom comparison table',
@@ -416,6 +274,16 @@ while var != 'exit':
             print('')
             inputpath = list_input[t]
             print('Test:' + list_directory[t])
+            if inputpath.lower().endswith('.csv'):
+                line = (
+                    'Skipping data entry form load for '
+                    + list_testname[t]
+                    + ': already using '
+                    + os.path.basename(inputpath)
+                )
+                print(line)
+                logs.append(line)
+                continue
             outputpath = os.path.join(list_directory[t], list_testname[t] + '_EnergyInputs.csv')
             try:
                 LEMS_MakeInputFile_EnergyCalcs(inputpath, outputpath, logpath)
@@ -840,7 +708,68 @@ while var != 'exit':
             logs.append(line)
             updatedonelisterror(donelist, var)
 
-    elif var == '14': #Compare data (formatted)
+    elif var == '14': #create LaTeX report
+        print('')
+        script_dir = os.path.dirname(os.path.abspath(__file__))
+        latex_dir = os.path.join(script_dir, 'report_template_latex')
+        latex_script = os.path.join(latex_dir, 'import_iso_report.py')
+        latex_template = os.path.join(latex_dir, 'report_template.tex')
+        excel_path = os.path.join(folder_path, 'ISOReport.xlsx')
+
+        if not os.path.isfile(excel_path):
+            line = 'ISOReport.xlsx not found in ' + folder_path + '. Run step 13 first.'
+            print(line)
+            logs.append(line)
+            updatedonelisterror(donelist, var)
+        elif not os.path.isfile(latex_script) or not os.path.isfile(latex_template):
+            line = 'LaTeX report script or template not found in ' + latex_dir
+            print(line)
+            logs.append(line)
+            updatedonelisterror(donelist, var)
+        else:
+            cmd = [
+                sys.executable,
+                latex_script,
+                folder_path,
+                '--template', latex_template,
+                '--excel', excel_path,
+            ]
+            has_pdflatex = shutil.which('pdflatex') is not None
+            if inputmethod == '1':
+                client = input('Enter client name (press Enter to leave default): ').strip()
+                if client:
+                    cmd.extend(['--client', client])
+                if has_pdflatex:
+                    compile_ans = input('Compile LaTeX report to PDF with pdflatex? (y/n) [y]: ').strip().lower()
+                    if compile_ans in ('', 'y', 'yes'):
+                        cmd.append('--compile')
+                else:
+                    line = 'pdflatex not found on PATH; generating .tex file only.'
+                    print(line)
+                    logs.append(line)
+            else:
+                if has_pdflatex:
+                    cmd.append('--compile')
+            try:
+                proc = subprocess.run(cmd)
+                if proc.returncode == 0:
+                    updatedonelist(donelist, var)
+                    line = '\nstep ' + var + ': ' + funs[int(var) - 1] + ' done, back to main menu'
+                    print(line)
+                    logs.append(line)
+                else:
+                    line = 'Error: LaTeX report script exited with code ' + str(proc.returncode)
+                    print(line)
+                    logs.append(line)
+                    updatedonelisterror(donelist, var)
+            except Exception as e:
+                line = 'Error: ' + str(e)
+                print(line)
+                traceback.print_exception(type(e), e, e.__traceback__)
+                logs.append(line)
+                updatedonelisterror(donelist, var)
+
+    elif var == '15': #Compare data (formatted)
         error = 0 #reset error counter
         print('')
         t = 0
@@ -869,7 +798,7 @@ while var != 'exit':
             logs.append(line)
             updatedonelisterror(donelist, var)
 
-    elif var == '15': #Compare cut data (unformatted)
+    elif var == '16': #Compare cut data (unformatted)
         print('')
         t = 0
         error = 0
@@ -902,7 +831,7 @@ while var != 'exit':
             print(line)
             logs.append(line)
 
-    elif var == '16': #create custom comparison table
+    elif var == '17': #create custom comparison table
         print('')
         inputpath=[]
         #Loop so menu option can be used out of order if energyOutput files already exist
@@ -925,7 +854,7 @@ while var != 'exit':
             logs.append(line)
             updatedonelisterror(donelist, var)
 
-    elif var == '17': #upload data
+    elif var == '18': #upload data
         print('')
         compdirectory, folder = os.path.split(datadirectory)
         try:

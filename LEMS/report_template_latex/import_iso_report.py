@@ -1,0 +1,769 @@
+#!/usr/bin/env python3
+"""Populate the ISO 19867-1:2018 LaTeX report template from ARC LEMS test outputs.
+
+Reads ISOReport.xlsx, DataEntrySheetFilePaths.csv, *_EnergyInputs.csv, and
+*_subtractbkg1.png plots from a stove test folder (e.g., Kudya/) and writes a
+populated .tex file (and optionally compiles a PDF) directly into the target
+output directory (defaulting to the stove test folder itself).
+"""
+
+from __future__ import annotations
+
+import argparse
+import csv
+import datetime as dt
+import re
+import shutil
+import subprocess
+import sys
+from pathlib import Path
+from typing import Any
+
+import openpyxl
+
+STATIC_TEMPLATE_FIGURES = (
+    "logo_aprovecho.jpg",
+    "fig2_iso_phases.png",
+    "table6_iso_criteria.png",
+    "table7_iso_co_co2_criteria.png",
+)
+
+FILL_TO_COLOR = {
+    "D3D3D3": "TableHeaderGray",
+    "D9D9D9": "TableSubheaderGray",
+    "E6E6FA": "TableGroupLavender",
+}
+
+
+def format_number(val: Any) -> str:
+    """Format Excel values cleanly without scientific notation or float noise."""
+    if val is None:
+        return ""
+    if isinstance(val, bool):
+        return str(val)
+    if isinstance(val, int):
+        return str(val)
+    if isinstance(val, float):
+        if abs(val) < 1e-12:
+            return "0"
+        s = f"{val:.6f}".rstrip("0").rstrip(".")
+        return "0" if s == "-0" else s
+    return str(val).strip()
+
+
+def escape_latex(text: str) -> str:
+    """Escape LaTeX special characters in plain text."""
+    text = text.replace("\xa0", " ")
+    out: list[str] = []
+    for ch in text:
+        if ch == "\\":
+            out.append(r"\textbackslash{}")
+        elif ch == "{":
+            out.append(r"\{")
+        elif ch == "}":
+            out.append(r"\}")
+        elif ch == "$":
+            out.append(r"\$")
+        elif ch == "&":
+            out.append(r"\&")
+        elif ch == "#":
+            out.append(r"\#")
+        elif ch == "%":
+            out.append(r"\%")
+        elif ch == "_":
+            out.append(r"\_")
+        elif ch == "~":
+            out.append(r"\textasciitilde{}")
+        elif ch == "^":
+            out.append(r"\textasciicircum{}")
+        elif ch == "“":
+            out.append("``")
+        elif ch == "”":
+            out.append("''")
+        elif ch == "‘":
+            out.append("`")
+        elif ch == "’":
+            out.append("'")
+        elif ch == "–":
+            out.append("--")
+        elif ch == "—":
+            out.append("---")
+        elif ch == "µ":
+            out.append(r"\textmu{}")
+        elif ch == "≤":
+            out.append(r"$\le$")
+        elif ch == "≥":
+            out.append(r"$\ge$")
+        else:
+            out.append(ch)
+    return "".join(out)
+
+
+def format_cell_tex(val: Any) -> str:
+    """Convert an Excel or CSV value into clean LaTeX with scientific subscripts/units."""
+    raw = format_number(val)
+    if not raw:
+        return ""
+    tex = escape_latex(raw)
+    tex = tex.replace(r"m\textasciicircum{}2/g", r"m\textsuperscript{2}/g")
+    tex = tex.replace(r"m\textasciicircum{}3/sec", r"m\textsuperscript{3}/sec")
+    tex = tex.replace(r"ug/m3", r"ug/m\textsuperscript{3}")
+    tex = tex.replace(r"mg/m3", r"mg/m\textsuperscript{3}")
+    tex = re.sub(r"\bPM2\.5\b", r"PM\\textsubscript{2.5}", tex)
+    tex = re.sub(r"\bCO2\b", r"CO\\textsubscript{2}", tex)
+    tex = re.sub(r"\bH2O\b", r"H\\textsubscript{2}O", tex)
+    return tex
+
+
+def get_fill_color(cell: openpyxl.cell.cell.Cell) -> str | None:
+    """Map an Excel cell solid fill RGB to a LaTeX xcolor name if recognized."""
+    if not cell.fill or not cell.fill.fill_type:
+        return None
+    rgb = getattr(cell.fill.start_color, "rgb", None)
+    if not rgb or len(rgb) < 6:
+        return None
+    hex6 = rgb[-6:].upper()
+    return FILL_TO_COLOR.get(hex6)
+
+
+def build_merge_map(ws: openpyxl.worksheet.worksheet.Worksheet) -> dict[tuple[int, int], tuple[int, int]]:
+    """Map top-left merged cell (r, c) -> (row_span, col_span), and covered cells -> (0, 0)."""
+    merges: dict[tuple[int, int], tuple[int, int]] = {}
+    for rng in ws.merged_cells.ranges:
+        r0, c0, r1, c1 = rng.min_row, rng.min_col, rng.max_row, rng.max_col
+        for r in range(r0, r1 + 1):
+            for c in range(c0, c1 + 1):
+                if r == r0 and c == c0:
+                    merges[(r, c)] = (r1 - r0 + 1, c1 - c0 + 1)
+                else:
+                    merges[(r, c)] = (0, 0)
+    return merges
+
+
+def parse_summary_table(ws: openpyxl.worksheet.worksheet.Worksheet) -> tuple[str, dict[str, str]]:
+    """Parse 'ISO Report Table' into LaTeX tabular rows and extract tier ratings."""
+    merges = build_merge_map(ws)
+    lines: list[str] = [
+        r"\rowcolor{TableHeaderGray}",
+        r"\multicolumn{2}{|l|}{} & \multicolumn{4}{c|}{\textbf{Test Sequence Phase}} & \\ \cline{3-6}",
+        r"\rowcolor{TableHeaderGray}",
+        r"\multicolumn{2}{|l|}{\multirow{-2}{*}{\textbf{Metric}}} & \textbf{High} & \textbf{Medium} & \textbf{Low} & \textbf{Combined} & \multirow{-2}{*}{\textbf{Tier Rating}} \\ \hline",
+    ]
+
+    tiers = {"eff_no_char": "--", "eff_with_char": "--", "pm": "--", "co": "--"}
+    r = 3
+    while r <= ws.max_row:
+        metric_raw = format_number(ws.cell(r, 1).value)
+        if not metric_raw:
+            r += 1
+            continue
+
+        row_span, _ = merges.get((r, 1), (1, 1))
+        if row_span < 1:
+            row_span = 1
+
+        metric_tex = format_cell_tex(metric_raw)
+        low_name = metric_raw.lower()
+
+        # Single-row Safety / Durability entries (col 3..6 merged)
+        if row_span == 1 and merges.get((r, 3), (1, 1))[1] == 4:
+            sub_tex = format_cell_tex(ws.cell(r, 2).value)
+            tier_tex = format_cell_tex(ws.cell(r, 7).value) or "N/A"
+            lines.append(rf"{metric_tex} & {sub_tex} & \multicolumn{{4}}{{c|}}{{}} & {tier_tex} \\ \hline")
+            r += 1
+            continue
+
+        # Check if Combined + Tier Rating (cols 6 & 7) are merged together
+        comb_merged = merges.get((r, 6), (1, 1))[1] == 2
+        if comb_merged:
+            tier_tex = format_cell_tex(ws.cell(r, 6).value) or "N/A"
+            for k in range(row_span):
+                cur_r = r + k
+                stat = format_cell_tex(ws.cell(cur_r, 2).value)
+                hi = format_cell_tex(ws.cell(cur_r, 3).value)
+                med = format_cell_tex(ws.cell(cur_r, 4).value)
+                lo = format_cell_tex(ws.cell(cur_r, 5).value)
+                m_cell = rf"\multirow{{{row_span}}}{{*}}{{\raggedright\arraybackslash {metric_tex}}}" if k == 0 else ""
+                t_cell = (
+                    rf"\multicolumn{{2}}{{c|}}{{\multirow{{{row_span}}}{{*}}{{{tier_tex}}}}}"
+                    if k == 0
+                    else r"\multicolumn{2}{c|}{}"
+                )
+                lines.append(rf"{m_cell} & {stat} & {hi} & {med} & {lo} & {t_cell} \\")
+                lines.append(r"\cline{2-5}" if k < row_span - 1 else r"\hline")
+        else:
+            tier_tex = format_cell_tex(ws.cell(r, 7).value) or "N/A"
+            if "without char" in low_name:
+                tiers["eff_no_char"] = tier_tex
+            elif "with char" in low_name:
+                tiers["eff_with_char"] = tier_tex
+            elif "pm2.5" in low_name:
+                tiers["pm"] = tier_tex
+            elif low_name.startswith("co "):
+                tiers["co"] = tier_tex
+
+            for k in range(row_span):
+                cur_r = r + k
+                stat = format_cell_tex(ws.cell(cur_r, 2).value)
+                hi = format_cell_tex(ws.cell(cur_r, 3).value)
+                med = format_cell_tex(ws.cell(cur_r, 4).value)
+                lo = format_cell_tex(ws.cell(cur_r, 5).value)
+                comb = format_cell_tex(ws.cell(cur_r, 6).value)
+                m_cell = rf"\multirow{{{row_span}}}{{*}}{{\raggedright\arraybackslash {metric_tex}}}" if k == 0 else ""
+                t_cell = rf"\multirow{{{row_span}}}{{*}}{{{tier_tex}}}" if k == 0 else ""
+                lines.append(rf"{m_cell} & {stat} & {hi} & {med} & {lo} & {comb} & {t_cell} \\")
+                lines.append(r"\cline{2-6}" if k < row_span - 1 else r"\hline")
+
+        r += row_span
+
+    return "\n".join(lines), tiers
+
+
+def parse_power_sheet(
+    ws: openpyxl.worksheet.worksheet.Worksheet,
+    caption: str,
+    label: str,
+) -> tuple[str, dict[str, str]]:
+    """Parse Low/Medium/High Power sheet into a single-page landscape table."""
+    ncols = ws.max_column
+    extra_cols = ncols - 3  # SD + Test 1..N
+    col_spec = r"|>{\raggedright\arraybackslash}p{2.35in}|l|>{\columncolor{TableHeaderGray}}c|" + "|".join(["c"] * extra_cols) + "|"
+
+    lines: list[str] = [
+        r"\begin{table}[H]",
+        r"\centering",
+        r"\scriptsize",
+        rf"\caption{{{caption}}}",
+        rf"\label{{{label}}}",
+        r"\setlength{\tabcolsep}{4pt}",
+        r"\renewcommand{\arraystretch}{1.06}",
+        rf"\begin{{tabular}}{{{col_spec}}}",
+        r"\hline",
+        r"\rowcolor{TableHeaderGray}",
+    ]
+
+    hdr = [rf"\textbf{{{format_cell_tex(ws.cell(1, c).value)}}}" for c in range(1, ncols + 1)]
+    lines.append(" & ".join(hdr) + r" \\ \hline")
+
+    extracted: dict[str, str] = {}
+    for r in range(2, ws.max_row + 1):
+        vals = [format_cell_tex(ws.cell(r, c).value) for c in range(1, ncols + 1)]
+        if not any(vals):
+            continue
+        lines.append(" & ".join(vals) + r" \\ \hline")
+
+        metric_key = format_number(ws.cell(r, 1).value).lower()
+        mean_val = format_cell_tex(ws.cell(r, 3).value)
+        if metric_key == "fuel moisture content (wet basis)":
+            extracted["fuel_mc"] = mean_val
+        elif metric_key == "fuel higher heating value":
+            extracted["fuel_hhv"] = mean_val
+        elif metric_key == "fuel lower heating value":
+            extracted["fuel_lhv"] = mean_val
+        elif metric_key == "char lower heating value":
+            extracted["char_lhv"] = mean_val
+        elif metric_key == "fuel effective heating value":
+            extracted["fuel_ehv"] = mean_val
+
+    lines.append(r"\end{tabular}")
+    lines.append(r"\end{table}")
+    return "\n".join(lines), extracted
+
+
+def parse_dynamic_grid_rows(
+    ws: openpyxl.worksheet.worksheet.Worksheet,
+    ncols: int,
+) -> list[str]:
+    """Render rows with merged colspans and Excel shading into LaTeX table rows."""
+    merges = build_merge_map(ws)
+    out_rows: list[str] = []
+
+    for r in range(1, ws.max_row + 1):
+        # Check if row has any content or shading
+        has_any = any(
+            ws.cell(r, c).value is not None or get_fill_color(ws.cell(r, c)) is not None
+            for c in range(1, ncols + 1)
+        )
+        if not has_any:
+            continue
+
+        row_cells: list[str] = []
+        row_fills = [get_fill_color(ws.cell(r, c)) for c in range(1, ncols + 1)]
+        uniform_fill = row_fills[0] if row_fills[0] and all(f == row_fills[0] for f in row_fills) else None
+
+        c = 1
+        is_banner_row = False
+        while c <= ncols:
+            _, cspan = merges.get((r, c), (1, 1))
+            if cspan == 0:
+                c += 1
+                continue
+
+            cell = ws.cell(r, c)
+            tex = format_cell_tex(cell.value)
+            fill = get_fill_color(cell)
+
+            if cspan == ncols:
+                is_banner_row = True
+                bg = fill or "TableHeaderGray"
+                row_cells.append(rf"\multicolumn{{{ncols}}}{{|l|}}{{\textbf{{{tex}}}}}")
+                uniform_fill = bg
+            elif cspan > 1:
+                left_bar = "|" if c == 1 else ""
+                if fill:
+                    is_banner_row = True
+                    row_cells.append(rf"\multicolumn{{{cspan}}}{{{left_bar}l|}}{{\cellcolor{{{fill}}}\textbf{{{tex}}}}}")
+                else:
+                    row_cells.append(rf"\multicolumn{{{cspan}}}{{{left_bar}l|}}{{{tex}}}")
+            else:
+                if fill and not uniform_fill:
+                    cell_fmt = rf"\textbf{{{tex}}}" if tex else ""
+                    row_cells.append(rf"\cellcolor{{{fill}}}{cell_fmt}")
+                elif uniform_fill and c == 1 and tex:
+                    row_cells.append(rf"\textbf{{{tex}}}")
+                else:
+                    row_cells.append(tex)
+            c += cspan
+
+        prefix = rf"\rowcolor{{{uniform_fill}}}" + "\n" if (uniform_fill and (is_banner_row or cspan == ncols or len(row_cells) == 1)) else ""
+        # Use \rowcolor whenever all cells share the same non-null fill
+        if uniform_fill:
+            prefix = rf"\rowcolor{{{uniform_fill}}}" + "\n"
+            # Avoid redundant \cellcolor when \rowcolor already applies
+            cleaned = [re.sub(rf"\\cellcolor\{{{uniform_fill}\}}", "", rc) for rc in row_cells]
+            out_rows.append(prefix + " & ".join(cleaned) + r" \\ \hline")
+        else:
+            out_rows.append(" & ".join(row_cells) + r" \\ \hline")
+
+    return out_rows
+
+
+def parse_bkg_carbon_table(ws: openpyxl.worksheet.worksheet.Worksheet) -> str:
+    """Parse 'Bkg Em and Carbon Balance' sheet into Table 8 LaTeX block."""
+    ncols = ws.max_column
+    extra_cols = ncols - 2
+    col_spec = r"|>{\raggedright\arraybackslash}p{2.3in}|l|" + "|".join(["c"] * extra_cols) + "|"
+    lines = [
+        r"\begin{table}[H]",
+        r"\centering",
+        r"\footnotesize",
+        r"\caption{Background emissions and carbon balance results for each test.}",
+        r"\label{tab:bg-carbon}",
+        r"\setlength{\tabcolsep}{5pt}",
+        r"\renewcommand{\arraystretch}{1.18}",
+        rf"\begin{{tabular}}{{{col_spec}}}",
+        r"\hline",
+    ]
+    lines.extend(parse_dynamic_grid_rows(ws, ncols))
+    lines.extend([r"\end{tabular}", r"\end{table}"])
+    return "\n".join(lines)
+
+
+def parse_qc_longtable(ws: openpyxl.worksheet.worksheet.Worksheet) -> str:
+    """Parse 'Quality Control' sheet into landscape longtable (Table 9)."""
+    ncols = ws.max_column
+    extra_cols = ncols - 2
+    col_spec = r"|>{\raggedright\arraybackslash}p{2.45in}|l|" + "|".join(["c"] * extra_cols) + "|"
+    lines = [
+        r"{\scriptsize",
+        r"\setlength{\tabcolsep}{4pt}",
+        r"\renewcommand{\arraystretch}{1.15}",
+        rf"\begin{{longtable}}{{{col_spec}}}",
+        r"\caption{Quality control metrics for the PM\textsubscript{2.5} gravimetric system, the dilution tunnel, the CO and CO\textsubscript{2} gas sensors, and environmental conditions} \label{tab:qc-metrics} \\",
+        r"\hline",
+        r"\endfirsthead",
+        rf"\multicolumn{{{ncols}}}{{r}}{{\footnotesize\itshape (Table \ref{{tab:qc-metrics}} continued from previous page)}} \\ \hline",
+        r"\endhead",
+        rf"\hline \multicolumn{{{ncols}}}{{r}}{{\footnotesize\itshape (Continued on next page)}} \\",
+        r"\endfoot",
+        r"\endlastfoot",
+    ]
+    lines.extend(parse_dynamic_grid_rows(ws, ncols))
+    lines.extend([r"\end{longtable}", r"}"])
+    return "\n".join(lines)
+
+
+def discover_replicates(test_dir: Path) -> list[Path]:
+    """Return ordered list of replicate directories matching ISOReport Test 1..N."""
+    paths_csv = test_dir / "DataEntrySheetFilePaths.csv"
+    replicates: list[Path] = []
+    if paths_csv.exists():
+        with paths_csv.open("r", newline="", encoding="utf-8-sig") as f:
+            for row in csv.reader(f):
+                if not row:
+                    continue
+                line = row[0].strip().strip('"')
+                if not line:
+                    continue
+                p = Path(line)
+                if p.exists():
+                    replicates.append(p.parent)
+                else:
+                    # Fallback if folder was moved: resolve <test_dir>/<parent_name>/<filename>
+                    candidate = test_dir / p.parent.name / p.name
+                    if candidate.exists():
+                        replicates.append(candidate.parent)
+                    elif (test_dir / p.parent.name).is_dir():
+                        replicates.append(test_dir / p.parent.name)
+                    else:
+                        print(f"[WARNING] Listed replicate path not found: {line}", file=sys.stderr)
+    if not replicates:
+        for child in sorted(test_dir.iterdir()):
+            if child.is_dir() and list(child.glob("*_EnergyInputs.csv")):
+                replicates.append(child)
+    return replicates
+
+
+def parse_energy_inputs(replicates: list[Path]) -> dict[str, Any]:
+    """Extract environmental conditions, fuel info, tester, and date range from EnergyInputs CSVs."""
+    temps: list[float] = []
+    rhs: list[float] = []
+    pressures: list[float] = []
+    fuel_types: list[str] = []
+    fuel_dims: list[str] = []
+    fuel_mcs: list[str] = []
+    testers: list[str] = []
+    dates: list[str] = []
+    stoves: list[str] = []
+
+    for rep in replicates:
+        csv_files = sorted(rep.glob("*_EnergyInputs.csv"))
+        if not csv_files:
+            continue
+        kv: dict[str, str] = {}
+        with csv_files[0].open(newline="", encoding="utf-8-sig") as f:
+            for row in csv.reader(f):
+                if len(row) >= 3:
+                    kv[row[0].strip()] = row[2].strip()
+
+        for key, bucket in (
+            ("initial_air_temp", temps),
+            ("final_air_temp", temps),
+            ("initial_RH", rhs),
+            ("final_RH", rhs),
+            ("initial_pressure", pressures),
+            ("final_pressure", pressures),
+        ):
+            v = kv.get(key, "")
+            if v:
+                try:
+                    bucket.append(float(v))
+                except ValueError:
+                    pass
+
+        for key, bucket in (
+            ("fuel_type_1", fuel_types),
+            ("fuel_dimensions_1", fuel_dims),
+            ("fuel_mc_1", fuel_mcs),
+            ("name_of_tester", testers),
+            ("date", dates),
+            ("stove_type/model", stoves),
+        ):
+            v = kv.get(key, "")
+            if v:
+                bucket.append(v)
+
+    def fmt_range(vals: list[float], default_min: str, default_max: str) -> tuple[str, str]:
+        if not vals:
+            return default_min, default_max
+        return format_number(min(vals)), format_number(max(vals))
+
+    t_min, t_max = fmt_range(temps, "[T\\_min]", "[T\\_max]")
+    rh_min, rh_max = fmt_range(rhs, "[RH\\_min]", "[RH\\_max]")
+    p_min, p_max = fmt_range(pressures, "[P\\_min]", "[P\\_max]")
+
+    unique_dates = list(dict.fromkeys(dates))
+    date_range = unique_dates[0] if len(unique_dates) == 1 else (
+        f"{unique_dates[0]} to {unique_dates[-1]}" if unique_dates else "[Test Date(s)]"
+    )
+
+    # Normalize fuel species abbreviation if 'df'
+    fuel_raw = fuel_types[0] if fuel_types else "[Fuel Species]"
+    if fuel_raw.lower() == "df":
+        fuel_raw = "Douglas fir"
+
+    return {
+        "temp_min": t_min,
+        "temp_max": t_max,
+        "rh_min": rh_min,
+        "rh_max": rh_max,
+        "press_min": p_min,
+        "press_max": p_max,
+        "fuel_species": format_cell_tex(fuel_raw),
+        "fuel_dims": format_cell_tex(fuel_dims[0]) if fuel_dims else "[Fuel Dimensions]",
+        "fuel_mc": format_cell_tex(fuel_mcs[0]) if fuel_mcs else "[MC]",
+        "tester": testers[0].title() if testers else "[Author Name]",
+        "date_range": format_cell_tex(date_range),
+        "stove": stoves[0].title() if stoves else "",
+    }
+
+
+def build_appendix_b_figures(replicates: list[Path], fig_dir: Path) -> str:
+    """Copy *_subtractbkg1.png plots and emit Appendix B figure environments."""
+    blocks: list[str] = []
+    for idx, rep in enumerate(replicates, 1):
+        folder = rep.name
+        plots = sorted(rep.glob("*subtractbkg1.png"))
+        caption = rf"Time resolved CO and CO\textsubscript{{2}} concentrations in the dilution tunnel for test replicate {idx} ({escape_latex(folder)})"
+        label = f"fig:co-co2-{idx}"
+
+        if plots:
+            dst_name = f"fig_rep{idx}_{folder}_subtractbkg1.png"
+            shutil.copy2(plots[0], fig_dir / dst_name)
+            blocks.append(
+                "\n".join([
+                    r"\begin{figure}[H]",
+                    r"  \centering",
+                    rf"  \includegraphics[width=0.95\textwidth,height=4.0in,keepaspectratio]{{figures/{dst_name}}}",
+                    rf"  \caption{{{caption}}}",
+                    rf"  \label{{{label}}}",
+                    r"\end{figure}",
+                ])
+            )
+        else:
+            print(
+                f"[WARNING] Missing real-time CO/CO2 plot for Test {idx} ({folder}): "
+                f"no *subtractbkg1.png found in {rep}",
+                file=sys.stderr,
+            )
+            blocks.append(
+                "\n".join([
+                    r"\begin{figure}[H]",
+                    r"  \centering",
+                    rf"  \fbox{{\parbox{{0.85\textwidth}}{{\centering\vspace{{1.0in}}\textcolor{{red!75!black}}{{\textbf{{Missing plot:}} \texttt{{{escape_latex(folder)}\_subtractbkg1.png}} not found in \texttt{{{escape_latex(folder)}/}}}}\vspace{{1.0in}}}}}}",
+                    rf"  \caption{{{caption}}}",
+                    rf"  \label{{{label}}}",
+                    r"\end{figure}",
+                ])
+            )
+    return "\n\n".join(blocks)
+
+
+def find_stove_image_in_dir(fig_dir: Path) -> Path | None:
+    """Return fig1_stove.{jpeg,jpg,png} (case-insensitive) inside fig_dir if present."""
+    if not fig_dir.is_dir():
+        return None
+    exts = (".jpeg", ".jpg", ".png")
+    candidates: dict[str, Path] = {}
+    for entry in fig_dir.iterdir():
+        if entry.is_file() and entry.stem.lower() == "fig1_stove" and entry.suffix.lower() in exts:
+            candidates.setdefault(entry.suffix.lower(), entry)
+    for ext in exts:
+        if ext in candidates:
+            return candidates[ext]
+    return None
+
+
+def copy_image_auto_orient(src: Path, dst: Path) -> None:
+    """Copy an image, transposing JPEG EXIF orientation into pixels when Pillow is available."""
+    if src.suffix.lower() in (".jpg", ".jpeg"):
+        try:
+            from PIL import Image, ImageOps
+            transposed = None
+            with Image.open(src) as im:
+                if im.getexif().get(274, 1) != 1:
+                    transposed = ImageOps.exif_transpose(im).copy()
+            if transposed is not None:
+                transposed.save(dst, quality=95)
+                return
+        except ImportError:
+            pass
+    if src.resolve() != dst.resolve():
+        shutil.copy2(src, dst)
+
+
+def replace_marker_block(text: str, marker: str, replacement: str) -> str:
+    """Replace content between '% === BEGIN AUTO: <marker> ===' and '% === END AUTO: <marker> ==='."""
+    begin_tag = f"% === BEGIN AUTO: {marker} ==="
+    end_tag = f"% === END AUTO: {marker} ==="
+    pattern = re.compile(
+        re.escape(begin_tag) + r".*?" + re.escape(end_tag),
+        flags=re.DOTALL,
+    )
+    if not pattern.search(text):
+        raise ValueError(f"Template is missing marker block: {begin_tag} ... {end_tag}")
+    new_block = f"{begin_tag}\n{replacement}\n{end_tag}"
+    return pattern.sub(lambda _m: new_block, text, count=1)
+
+
+def main() -> int:
+    script_dir = Path(__file__).resolve().parent
+    parser = argparse.ArgumentParser(
+        description="Import ISOReport.xlsx and LEMS plots into the ISO 19867-1 LaTeX template."
+    )
+    parser.add_argument("test_dir", type=Path, help="Path to the stove test directory (e.g., Kudya)")
+    parser.add_argument("--template", type=Path, default=script_dir / "report_template.tex", help="Path to report_template.tex")
+    parser.add_argument("--excel", type=Path, default=None, help="Path to ISOReport.xlsx (default: <test_dir>/ISOReport.xlsx)")
+    parser.add_argument("--output-dir", type=Path, default=None, help="Output directory (default: <test_dir>)")
+    parser.add_argument("--output-name", default=None, help="Output base filename without .tex (default: <stove_name>_report)")
+    parser.add_argument("--stove-name", default=None, help="Stove name for title and prose")
+    parser.add_argument("--client", default="[Client Name]", help="Client organization name")
+    parser.add_argument("--author", default=None, help="Report author name")
+    parser.add_argument("--author-role", default="Research and Design Engineer", help="Report author title")
+    parser.add_argument("--approver", default="Sam Bentson", help="Approver name")
+    parser.add_argument("--approver-role", default="Lab Manager", help="Approver title")
+    parser.add_argument("--date", default=dt.date.today().strftime("%m/%d/%Y"), help="Report date (MM/DD/YYYY)")
+    parser.add_argument("--stove-image", type=Path, default=None, help="Optional cover photo of the stove")
+    parser.add_argument("--stove-caption", default=None, help="Optional Figure 1 caption")
+    parser.add_argument("--compile", action="store_true", help="Compile generated .tex with pdflatex (3 passes)")
+    args = parser.parse_args()
+
+    test_dir = args.test_dir.resolve()
+    excel_path = (args.excel or (test_dir / "ISOReport.xlsx")).resolve()
+    output_dir = (args.output_dir or test_dir).resolve()
+    template_path = args.template.resolve()
+
+    if not excel_path.exists():
+        print(f"Error: Excel file not found: {excel_path}", file=sys.stderr)
+        return 1
+    if not template_path.exists():
+        print(f"Error: Template file not found: {template_path}", file=sys.stderr)
+        return 1
+
+    wb = openpyxl.load_workbook(excel_path, data_only=True)
+    replicates = discover_replicates(test_dir)
+    energy_meta = parse_energy_inputs(replicates)
+
+    # Resolve stove name cleanly
+    qc_stove = format_number(wb["Quality Control"].cell(2, 3).value)
+    stove_name = args.stove_name or (qc_stove.title() if qc_stove else "") or energy_meta["stove"] or test_dir.name
+    author = args.author or energy_meta["tester"]
+    output_name = args.output_name or f"{re.sub(r'[^A-Za-z0-9_-]+', '_', stove_name)}_report"
+
+    # Prepare figures directory inside output_dir
+    fig_dir = output_dir / "figures"
+    fig_dir.mkdir(parents=True, exist_ok=True)
+    template_fig_dir = template_path.parent / "figures"
+    for static_name in STATIC_TEMPLATE_FIGURES:
+        src = template_fig_dir / static_name
+        if src.exists():
+            shutil.copy2(src, fig_dir / static_name)
+
+    # Cover stove image: explicit --stove-image > output_dir/figures/fig1_stove.* > template figures/fig1_stove.*
+    if args.stove_image:
+        stove_img_src = args.stove_image.resolve()
+        if not stove_img_src.exists():
+            print(f"Error: Stove image not found: {stove_img_src}", file=sys.stderr)
+            return 1
+        cover_dst_name = f"fig1_stove{stove_img_src.suffix.lower()}"
+        copy_image_auto_orient(stove_img_src, fig_dir / cover_dst_name)
+        stove_figure_block = rf"\includegraphics[width=4.0in,height=3.9in,keepaspectratio]{{figures/{cover_dst_name}}}"
+    else:
+        out_stove_img = find_stove_image_in_dir(fig_dir)
+        tmpl_stove_img = find_stove_image_in_dir(template_fig_dir)
+        if out_stove_img is not None:
+            copy_image_auto_orient(out_stove_img, out_stove_img)
+            stove_figure_block = rf"\includegraphics[width=4.0in,height=3.9in,keepaspectratio]{{figures/{out_stove_img.name}}}"
+        elif tmpl_stove_img is not None:
+            cover_dst_name = f"fig1_stove{tmpl_stove_img.suffix.lower()}"
+            copy_image_auto_orient(tmpl_stove_img, fig_dir / cover_dst_name)
+            stove_figure_block = rf"\includegraphics[width=4.0in,height=3.9in,keepaspectratio]{{figures/{cover_dst_name}}}"
+        else:
+            stove_figure_block = (
+                r"\fbox{\parbox{4.2in}{\centering\vspace{1.2in}"
+                r"\todo{Insert photo of \StoveName{} (\texttt{--stove-image})}"
+                r"\vspace{1.2in}}}"
+            )
+
+    stove_caption = (
+        escape_latex(args.stove_caption)
+        if args.stove_caption
+        else r"\todo{Describe the \StoveName{} cookstove, cooking vessel, and configuration.}"
+    )
+
+    # Parse all Excel sheets
+    summary_tex, tiers = parse_summary_table(wb["ISO Report Table"])
+    low_tex, _ = parse_power_sheet(wb["Low Power"], "Low-power test replicate results for performance and emissions", "tab:low-power")
+    med_tex, _ = parse_power_sheet(wb["Medium Power"], "Medium-power test replicate results for performance and emissions", "tab:med-power")
+    high_tex, fuel_meta = parse_power_sheet(wb["High Power"], "High-power test replicate results for performance and emissions", "tab:high-power")
+    appendix_a_tex = f"{low_tex}\n\n\\clearpage\n{med_tex}\n\n\\clearpage\n{high_tex}"
+    appendix_b_tex = build_appendix_b_figures(replicates, fig_dir)
+    table8_tex = parse_bkg_carbon_table(wb["Bkg Em and Carbon Balance"])
+    table9_tex = parse_qc_longtable(wb["Quality Control"])
+
+    num_replicates = str(len(replicates) if replicates else 5)
+    metadata_tex = "\n".join([
+        rf"\newcommand{{\StoveName}}{{{escape_latex(stove_name)}}}",
+        rf"\newcommand{{\ClientName}}{{{escape_latex(args.client)}}}",
+        r"\newcommand{\ReportTitle}{Laboratory Testing of the \StoveName}",
+        r"\newcommand{\ReportSubtitleOne}{In compliance with ISO 19867-1:2018}",
+        r"\newcommand{\ReportSubtitleTwo}{Including fuel use and emissions}",
+        rf"\newcommand{{\ReportAuthor}}{{{escape_latex(author)}}}",
+        rf"\newcommand{{\ReportAuthorRole}}{{{escape_latex(args.author_role)}}}",
+        rf"\newcommand{{\ReportDate}}{{{escape_latex(args.date)}}}",
+        rf"\newcommand{{\ReportApprover}}{{{escape_latex(args.approver)}}}",
+        rf"\newcommand{{\ReportApproverRole}}{{{escape_latex(args.approver_role)}}}",
+        "",
+        rf"\newcommand{{\StoveCaption}}{{{stove_caption}}}",
+        r"\newcommand{\StoveFigureBlock}{%",
+        rf"  {stove_figure_block}%",
+        r"}",
+        "",
+        "% Auto-populated summary & environmental metrics",
+        rf"\newcommand{{\TierEffNoChar}}{{{tiers['eff_no_char']}}}",
+        rf"\newcommand{{\TierEffWithChar}}{{{tiers['eff_with_char']}}}",
+        rf"\newcommand{{\TierPM}}{{{tiers['pm']}}}",
+        rf"\newcommand{{\TierCO}}{{{tiers['co']}}}",
+        rf"\newcommand{{\NumReplicates}}{{{num_replicates}}}",
+        rf"\newcommand{{\TestDateRange}}{{{energy_meta['date_range']}}}",
+        rf"\newcommand{{\LabTempMin}}{{{energy_meta['temp_min']}}}",
+        rf"\newcommand{{\LabTempMax}}{{{energy_meta['temp_max']}}}",
+        rf"\newcommand{{\LabRHMin}}{{{energy_meta['rh_min']}}}",
+        rf"\newcommand{{\LabRHMax}}{{{energy_meta['rh_max']}}}",
+        rf"\newcommand{{\LabPressMin}}{{{energy_meta['press_min']}}}",
+        rf"\newcommand{{\LabPressMax}}{{{energy_meta['press_max']}}}",
+        rf"\newcommand{{\FuelSpecies}}{{{energy_meta['fuel_species']}}}",
+        rf"\newcommand{{\FuelDimensions}}{{{energy_meta['fuel_dims']}}}",
+        rf"\newcommand{{\FuelMC}}{{{fuel_meta.get('fuel_mc', energy_meta['fuel_mc'])}}}",
+        rf"\newcommand{{\FuelHHV}}{{{fuel_meta.get('fuel_hhv', '[HHV]')}}}",
+        rf"\newcommand{{\FuelLHV}}{{{fuel_meta.get('fuel_lhv', '[LHV]')}}}",
+        rf"\newcommand{{\CharLHV}}{{{fuel_meta.get('char_lhv', '[Char LHV]')}}}",
+        rf"\newcommand{{\FuelEHV}}{{{fuel_meta.get('fuel_ehv', '[EHV]')}}}",
+    ])
+
+    tex_content = template_path.read_text(encoding="utf-8")
+    tex_content = replace_marker_block(tex_content, "METADATA", metadata_tex)
+    tex_content = replace_marker_block(tex_content, "SUMMARY_TABLE", summary_tex)
+    tex_content = replace_marker_block(tex_content, "APPENDIX_A_TABLES", appendix_a_tex)
+    tex_content = replace_marker_block(tex_content, "APPENDIX_B_FIGURES", appendix_b_tex)
+    tex_content = replace_marker_block(tex_content, "TABLE_8_BKG_CARBON", table8_tex)
+    tex_content = replace_marker_block(tex_content, "TABLE_9_QC", table9_tex)
+
+    out_tex = output_dir / f"{output_name}.tex"
+    out_tex.write_text(tex_content, encoding="utf-8")
+    print(f"Generated LaTeX report: {out_tex}")
+
+    if args.compile:
+        for pass_num in range(1, 4):
+            proc = subprocess.run(
+                ["pdflatex", "-interaction=nonstopmode", out_tex.name],
+                cwd=output_dir,
+                capture_output=True,
+                text=True,
+            )
+            if proc.returncode != 0:
+                print(f"pdflatex pass {pass_num} failed:\n{proc.stdout[-2500:]}", file=sys.stderr)
+                return proc.returncode
+        log_file = output_dir / f"{output_name}.log"
+        if log_file.exists():
+            warnings = [
+                line for line in log_file.read_text(errors="replace").splitlines()
+                if any(k in line for k in ("Overfull", "Warning", "Error", "!"))
+            ]
+            if warnings:
+                print("LaTeX warnings/notices:")
+                for w in warnings[:20]:
+                    print(" ", w)
+            else:
+                print("pdflatex build clean: 0 warnings, 0 errors.")
+        for ext in (".aux", ".log", ".toc", ".out"):
+            tmp = output_dir / f"{output_name}{ext}"
+            if tmp.exists():
+                tmp.unlink()
+        print(f"Generated PDF report: {output_dir / f'{output_name}.pdf'}")
+
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

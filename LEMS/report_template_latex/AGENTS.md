@@ -1,0 +1,78 @@
+---
+description: Architecture, marker contract, ARC LEMS input expectations, and LaTeX/Python invariants for report_template.tex and import_iso_report.py.
+---
+
+# ISO 19867-1:2018 LaTeX Report Template & Importer Rules
+
+This directory provides a reusable LaTeX report template and a Python CLI importer that populates the template from Aprovecho Research Center (ARC) LEMS test outputs (`ISOReport.xlsx`, `DataEntrySheetFilePaths.csv`, `*_EnergyInputs.csv`, and `*_subtractbkg1.png` plots).
+
+## Package Contents
+
+Required files to keep together when moving this directory:
+- `report_template.tex` — standalone, compilable ISO 19867-1:2018 template with zero stove-specific hardcoded results.
+- `import_iso_report.py` — CLI script that replaces marker blocks in `report_template.tex`, copies required figures, writes `<output_dir>/<output_name>.tex`, and optionally compiles `<output_name>.pdf`.
+- `figures/` — only these **4 static assets** are copied by `STATIC_TEMPLATE_FIGURES`:
+  - `logo_aprovecho.jpg`
+  - `fig2_iso_phases.png`
+  - `table6_iso_criteria.png`
+  - `table7_iso_co_co2_criteria.png`
+  (Any other images in `figures/` from the original DOCX conversion are unused by the importer and do not need to be copied. If `--stove-image` is omitted, the importer auto-detects `fig1_stove.{jpeg,jpg,png}` first in `<output_dir>/figures/` and second in `figures/` beside `report_template.tex`.)
+
+## Template Marker Contract
+
+`import_iso_report.py` updates `report_template.tex` by matching exact comment delimiters via `replace_marker_block()`. Do not rename or delete these 6 blocks without updating both files together:
+
+1. `% === BEGIN AUTO: METADATA ===` ... `% === END AUTO: METADATA ===`
+   Defines title-page and prose macros: `\StoveName`, `\ClientName`, `\ReportTitle`, `\ReportSubtitleOne`, `\ReportSubtitleTwo`, `\ReportAuthor`, `\ReportAuthorRole`, `\ReportDate`, `\ReportApprover`, `\ReportApproverRole`, `\StoveCaption`, `\StoveFigureBlock`, `\TierEffNoChar`, `\TierEffWithChar`, `\TierPM`, `\TierCO`, `\NumReplicates`, `\TestDateRange`, `\LabTempMin`, `\LabTempMax`, `\LabRHMin`, `\LabRHMax`, `\LabPressMin`, `\LabPressMax`, `\FuelSpecies`, `\FuelDimensions`, `\FuelMC`, `\FuelHHV`, `\FuelLHV`, `\CharLHV`, `\FuelEHV`.
+2. `% === BEGIN AUTO: SUMMARY_TABLE ===` ... `% === END AUTO: SUMMARY_TABLE ===`
+   Tabular rows inside `\SummaryResultsTable` (reused for both Executive Summary Table 1 and Results Table 2).
+3. `% === BEGIN AUTO: APPENDIX_A_TABLES ===` ... `% === END AUTO: APPENDIX_A_TABLES ===`
+   Landscape replicate result tables (Low Power = Table 3, Medium Power = Table 4, High Power = Table 5).
+4. `% === BEGIN AUTO: APPENDIX_B_FIGURES ===` ... `% === END AUTO: APPENDIX_B_FIGURES ===`
+   Real-time CO and CO2 dilution-tunnel plots (`*_subtractbkg1.png`), one `figure` environment per replicate.
+5. `% === BEGIN AUTO: TABLE_8_BKG_CARBON ===` ... `% === END AUTO: TABLE_8_BKG_CARBON ===`
+   Background emissions and carbon balance table (Table 8).
+6. `% === BEGIN AUTO: TABLE_9_QC ===` ... `% === END AUTO: TABLE_9_QC ===`
+   Quality control metrics landscape `longtable` (Table 9).
+
+Keep manual engineer narrative placeholders wrapped in `\todo{...}` (defined using `\textbf{[TODO:} #1\textbf{]}` so `\texttt{...}` inside `#1` avoids missing bold-tt font warnings). Keep `report_template.tex` compilable standalone with default placeholder values.
+
+## ARC LEMS Input Expectations
+
+- **`ISOReport.xlsx`** (loaded with `openpyxl.load_workbook(..., data_only=True)`): expects 6 sheets:
+  - `ISO Report Table` (summary table, merged row groups for Mean/SD/90% CI and Tier ratings)
+  - `Low Power`, `Medium Power`, `High Power` (dynamic row/column counts; currently 35 rows including BC and fuel heating values; fuel properties are pulled from the `High Power` sheet `Mean` column)
+  - `Bkg Em and Carbon Balance` (dynamic columns, merged banners, fills `D3D3D3` / `E6E6FA`)
+  - `Quality Control` (dynamic columns — 7 or 8 cols — merged banners, fills `D3D3D3` / `D9D9D9` / `E6E6FA`)
+  - Ensure workbooks have cached formula values saved, or `data_only=True` will return `None`.
+- **`DataEntrySheetFilePaths.csv`**: defines the authoritative `Test 1..Test N` replicate folder order matching `ISOReport.xlsx`. If a recorded absolute path has moved, resolve `<test_dir>/<parent_name>/<filename>`. Fall back to sorted subdirectories containing `*_EnergyInputs.csv` only when the CSV is absent.
+- **`*_EnergyInputs.csv`**: key/value rows (`col 0 = variable_name`, `col 2 = value`) supplying `initial_air_temp`/`final_air_temp`, `initial_RH`/`final_RH`, `initial_pressure`/`final_pressure`, `fuel_type_1`, `fuel_dimensions_1`, `fuel_mc_1`, `name_of_tester`, `date`, and `stove_type/model`.
+- **Real-time CO/CO2 plots (`*subtractbkg1.png`)**: copy one per replicate in `DataEntrySheetFilePaths.csv` order. If a replicate lacks `*subtractbkg1.png`, print a `[WARNING]` to stderr and emit a framed missing-plot placeholder box inside the `figure` environment. **Never substitute `*_plot_full.png`**, which plots different variables (`H2Otemp`/`firepower_carbon`, not CO/CO2).
+
+## Key LaTeX & Python Invariants
+
+- **Number formatting**: format floats with fixed-decimal precision and strip trailing zeros (`f"{val:.6f}".rstrip("0").rstrip(".")`, normalizing `-0` to `0`). Do **not** use `{val:.6g}`, which emits scientific notation for values like `16594.4`.
+- **Escaping & scientific units**: escape LaTeX specials (`\`, `{`, `}`, `$`, `&`, `#`, `%`, `_`, `~`, `^`), smart quotes, dashes, `µ`, `≤`, `≥`, and convert `PM2.5` -> `PM\textsubscript{2.5}`, `CO2` -> `CO\textsubscript{2}`, `H2O` -> `H\textsubscript{2}O`, `m^2/g` -> `m\textsuperscript{2}/g`, `m^3/sec` -> `m\textsuperscript{3}/sec`, `ug/m3` -> `ug/m\textsuperscript{3}`.
+- **Table numbering (1–10)**: keep the Acronyms list as an uncaptioned `tabular` (not `table` or `longtable`), Tables 6–7 as `table` floats wrapping PNGs, and only Table 9 as a `longtable` with a `\caption`, so auto-numbering stays Table 1–10 and prose `\ref{...}` labels remain aligned.
+- **`colortbl` + `\multirow` overlap**: in shaded multi-row headers (`ISO Report Table`), place `\multirow{-2}{*}{...}` on the **second** header row so `\rowcolor{TableHeaderGray}` does not paint over text from the first row.
+- **Appendix A landscape fit**: use `\scriptsize`, `\setlength{\tabcolsep}{4pt}`, and `\renewcommand{\arraystretch}{1.06}` so 35-row replicate tables fit cleanly on a single landscape page each.
+- **PDF compatibility (`pdflatex`)**:
+  - Transpose JPEG EXIF orientation into pixels (`PIL.ImageOps.exif_transpose`) when copying `--stove-image` or auto-detected `fig1_stove.*` images (handling in-place saves safely), because `pdflatex` ignores EXIF orientation tags.
+  - Use `\texorpdfstring{CO\textsubscript{2}}{CO2}` in section headings to prevent `hyperref` bookmark warnings.
+  - Keep `\RequirePackage{fix-cm}` before `\documentclass` and `\hypersetup{pageanchor=false}` around `titlepage`.
+- **Safe cleanup**: when `--compile` cleans LaTeX artifacts, remove **only** `<output_name>.{aux,log,toc,out}`. Never delete or glob `log.txt` (ARC LEMS writes its own `log.txt` in test folders).
+- **Default output location**: `--output-dir` defaults to `<test_dir>` so generated `<output_name>.tex`, `<output_name>.pdf`, and `figures/` sit directly inside the stove test folder.
+
+## Dependencies & Verification
+
+- **Python**: 3.10+, `openpyxl`, optional `Pillow` (for JPEG EXIF orientation).
+- **TeX**: `pdflatex` (TeX Live packages: `fix-cm`, `tgtermes`, `tgheros`, `microtype`, `geometry`, `xcolor`, `colortbl`, `graphicx`, `booktabs`, `array`, `tabularx`, `longtable`, `multirow`, `pdflscape`, `titlesec`, `fancyhdr`, `caption`, `float`, `hyperref`).
+- **Typical CLI run**:
+  ```bash
+  python3 import_iso_report.py /path/to/StoveFolder --client EGA --stove-image stove.jpeg --stove-caption "Description." --compile
+  ```
+- **After editing `import_iso_report.py` or `report_template.tex`**, verify:
+  1. Standalone `report_template.tex` compiles cleanly across 3 `pdflatex` passes (clean its `.aux/.log/.toc/.out` afterward).
+  2. Running `import_iso_report.py --compile` against a real test folder exits 0 with zero `!` errors, zero undefined `\ref`s, and no large `Overfull \hbox` warnings.
+  3. Every non-empty cell across all 6 sheets of `ISOReport.xlsx` appears in the generated `.tex` (formatted via `format_cell_tex`).
+  4. Visually inspect rendered pages (Title, Summary Table 1, Methods, Appendix A 35-row landscape tables, Appendix B plots/placeholders, and Appendix C Tables 8–9).
