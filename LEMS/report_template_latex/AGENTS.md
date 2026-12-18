@@ -71,6 +71,11 @@ Keep manual engineer narrative placeholders wrapped in `\todo{...}` (defined usi
   ```bash
   python3 import_iso_report.py /path/to/StoveFolder --client EGA --stove-image stove.jpeg --stove-caption "Description." --compile
   ```
+- **Updating an existing edited report (`--update-existing`)**:
+  - Looks for `<output_dir>/<output_name>.tex` (or the most recently modified `*.tex` in `<output_dir>` containing `% === BEGIN AUTO:`).
+  - Preserves all manual edits outside marker blocks and manual header lines inside `AUTO: METADATA` (including commented-out macros) unless overridden by explicit CLI flags (or when `\StoveFigureBlock` still holds a `\todo{...}` placeholder or stale filename while a `fig1_stove.*` image is resolved).
+  - Always refreshes the 19 auto-populated summary/environmental macros and all 5 data blocks (`SUMMARY_TABLE`, `APPENDIX_A_TABLES`, `APPENDIX_B_FIGURES`, `TABLE_8_BKG_CARBON`, `TABLE_9_QC`).
+  - Falls back to creating a new report from `--template` when no existing marker-bearing `.tex` is present in `<output_dir>`.
 - **After editing `import_iso_report.py` or `report_template.tex`**, verify:
   1. Standalone `report_template.tex` compiles cleanly across 3 `pdflatex` passes (clean its `.aux/.log/.toc/.out` afterward).
   2. Running `import_iso_report.py --compile` against a real test folder exits 0 with zero `!` errors, zero undefined `\ref`s, and no large `Overfull \hbox` warnings.

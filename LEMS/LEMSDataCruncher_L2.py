@@ -150,7 +150,7 @@ funs = ['plot raw data',
         'plot processed data',
         'create custom output table for each test',
         'compare processed data (unformatted) and create ISO report',
-        'create LaTeX report',
+        'create/update LaTeX report',
         'compare processed data (formatted)',
         'compare cut data (unformatted)',
         'create custom comparison table',
@@ -708,7 +708,7 @@ while var != 'exit':
             logs.append(line)
             updatedonelisterror(donelist, var)
 
-    elif var == '14': #create LaTeX report
+    elif var == '14': #create/update LaTeX report
         print('')
         script_dir = os.path.dirname(os.path.abspath(__file__))
         latex_dir = os.path.join(script_dir, 'report_template_latex')
@@ -727,6 +727,25 @@ while var != 'exit':
             logs.append(line)
             updatedonelisterror(donelist, var)
         else:
+            existing_tex_candidates = []
+            if os.path.isdir(folder_path):
+                for entry in os.listdir(folder_path):
+                    if not entry.lower().endswith('.tex'):
+                        continue
+                    candidate = os.path.join(folder_path, entry)
+                    if os.path.isfile(candidate):
+                        try:
+                            with open(candidate, 'r', encoding='utf-8', errors='replace') as tf:
+                                if '% === BEGIN AUTO:' in tf.read():
+                                    existing_tex_candidates.append(candidate)
+                        except OSError:
+                            pass
+            existing_tex = (
+                max(existing_tex_candidates, key=lambda p: os.path.getmtime(p))
+                if existing_tex_candidates
+                else None
+            )
+
             cmd = [
                 sys.executable,
                 latex_script,
@@ -736,9 +755,19 @@ while var != 'exit':
             ]
             has_pdflatex = shutil.which('pdflatex') is not None
             if inputmethod == '1':
-                client = input('Enter client name (press Enter to leave default): ').strip()
-                if client:
-                    cmd.extend(['--client', client])
+                if existing_tex is not None:
+                    print('Existing LaTeX report found: ' + os.path.basename(existing_tex))
+                    update_ans = input('Update existing report keeping manual edits? (y/n) [y]: ').strip().lower()
+                    if update_ans in ('', 'y', 'yes'):
+                        cmd.append('--update-existing')
+                    else:
+                        client = input('Enter client name (press Enter to leave default): ').strip()
+                        if client:
+                            cmd.extend(['--client', client])
+                else:
+                    client = input('Enter client name (press Enter to leave default): ').strip()
+                    if client:
+                        cmd.extend(['--client', client])
                 if has_pdflatex:
                     compile_ans = input('Compile LaTeX report to PDF with pdflatex? (y/n) [y]: ').strip().lower()
                     if compile_ans in ('', 'y', 'yes'):
@@ -748,6 +777,7 @@ while var != 'exit':
                     print(line)
                     logs.append(line)
             else:
+                cmd.append('--update-existing')
                 if has_pdflatex:
                     cmd.append('--compile')
             try:

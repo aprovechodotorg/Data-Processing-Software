@@ -572,6 +572,164 @@ def copy_image_auto_orient(src: Path, dst: Path) -> None:
         shutil.copy2(src, dst)
 
 
+AUTO_METRIC_MACROS = (
+    "TierEffNoChar",
+    "TierEffWithChar",
+    "TierPM",
+    "TierCO",
+    "NumReplicates",
+    "TestDateRange",
+    "LabTempMin",
+    "LabTempMax",
+    "LabRHMin",
+    "LabRHMax",
+    "LabPressMin",
+    "LabPressMax",
+    "FuelSpecies",
+    "FuelDimensions",
+    "FuelMC",
+    "FuelHHV",
+    "FuelLHV",
+    "CharLHV",
+    "FuelEHV",
+)
+
+METRICS_SECTION_COMMENT = "% Auto-populated summary & environmental metrics"
+
+
+def find_existing_report_tex(output_dir: Path, expected_name: str) -> Path | None:
+    """Locate an existing marker-bearing report .tex file in output_dir."""
+    if not output_dir.is_dir():
+        return None
+    expected = output_dir / f"{expected_name}.tex"
+    if expected.is_file():
+        if "% === BEGIN AUTO:" in expected.read_text(encoding="utf-8", errors="replace"):
+            return expected
+    candidates = [
+        p for p in output_dir.glob("*.tex")
+        if p.is_file() and "% === BEGIN AUTO:" in p.read_text(encoding="utf-8", errors="replace")
+    ]
+    if candidates:
+        return max(candidates, key=lambda p: p.stat().st_mtime)
+    return None
+
+
+def extract_marker_block(text: str, marker: str) -> str | None:
+    """Return content between '% === BEGIN AUTO: <marker> ===' and '% === END AUTO: <marker> ==='."""
+    begin_tag = f"% === BEGIN AUTO: {marker} ==="
+    end_tag = f"% === END AUTO: {marker} ==="
+    pattern = re.compile(
+        re.escape(begin_tag) + r"\r?\n(.*?)\r?\n" + re.escape(end_tag),
+        flags=re.DOTALL,
+    )
+    match = pattern.search(text)
+    return match.group(1) if match else None
+
+
+def build_metrics_metadata_tex(
+    tiers: dict[str, str],
+    num_replicates: str,
+    energy_meta: dict[str, Any],
+    fuel_meta: dict[str, str],
+) -> str:
+    """Build the auto-populated summary & environmental metrics macro section."""
+    return "\n".join([
+        METRICS_SECTION_COMMENT,
+        rf"\newcommand{{\TierEffNoChar}}{{{tiers['eff_no_char']}}}",
+        rf"\newcommand{{\TierEffWithChar}}{{{tiers['eff_with_char']}}}",
+        rf"\newcommand{{\TierPM}}{{{tiers['pm']}}}",
+        rf"\newcommand{{\TierCO}}{{{tiers['co']}}}",
+        rf"\newcommand{{\NumReplicates}}{{{num_replicates}}}",
+        rf"\newcommand{{\TestDateRange}}{{{energy_meta['date_range']}}}",
+        rf"\newcommand{{\LabTempMin}}{{{energy_meta['temp_min']}}}",
+        rf"\newcommand{{\LabTempMax}}{{{energy_meta['temp_max']}}}",
+        rf"\newcommand{{\LabRHMin}}{{{energy_meta['rh_min']}}}",
+        rf"\newcommand{{\LabRHMax}}{{{energy_meta['rh_max']}}}",
+        rf"\newcommand{{\LabPressMin}}{{{energy_meta['press_min']}}}",
+        rf"\newcommand{{\LabPressMax}}{{{energy_meta['press_max']}}}",
+        rf"\newcommand{{\FuelSpecies}}{{{energy_meta['fuel_species']}}}",
+        rf"\newcommand{{\FuelDimensions}}{{{energy_meta['fuel_dims']}}}",
+        rf"\newcommand{{\FuelMC}}{{{fuel_meta.get('fuel_mc', energy_meta['fuel_mc'])}}}",
+        rf"\newcommand{{\FuelHHV}}{{{fuel_meta.get('fuel_hhv', '[HHV]')}}}",
+        rf"\newcommand{{\FuelLHV}}{{{fuel_meta.get('fuel_lhv', '[LHV]')}}}",
+        rf"\newcommand{{\CharLHV}}{{{fuel_meta.get('char_lhv', '[Char LHV]')}}}",
+        rf"\newcommand{{\FuelEHV}}{{{fuel_meta.get('fuel_ehv', '[EHV]')}}}",
+    ])
+
+
+def replace_single_line_macro(header_text: str, macro: str, new_val_tex: str) -> str:
+    """Replace an existing (optionally commented) single-line \\newcommand{\\<macro>}{...}."""
+    new_line = rf"\newcommand{{\{macro}}}{{{new_val_tex}}}"
+    pattern = re.compile(
+        rf"^\s*%?\s*\\newcommand\{{\\{re.escape(macro)}\}}\{{.*\}}[ \t]*$",
+        flags=re.MULTILINE,
+    )
+    if pattern.search(header_text):
+        return pattern.sub(lambda _m: new_line, header_text, count=1)
+    return f"{header_text.rstrip()}\n{new_line}"
+
+
+_STOVE_FIGURE_BLOCK_RE = re.compile(
+    r"\\newcommand\{\\StoveFigureBlock\}\{%\r?\n.*?\r?\n\}|\\newcommand\{\\StoveFigureBlock\}\{[^\n]*\}",
+    flags=re.DOTALL,
+)
+
+
+def replace_stove_figure_block(header_text: str, stove_figure_block: str) -> str:
+    """Replace \\newcommand{\\StoveFigureBlock}{...} with a clean multi-line block."""
+    new_block = "\n".join([
+        r"\newcommand{\StoveFigureBlock}{%",
+        rf"  {stove_figure_block}%",
+        r"}",
+    ])
+    if _STOVE_FIGURE_BLOCK_RE.search(header_text):
+        return _STOVE_FIGURE_BLOCK_RE.sub(lambda _m: new_block, header_text, count=1)
+    return f"{header_text.rstrip()}\n{new_block}"
+
+
+def merge_existing_metadata(
+    existing_block: str,
+    metrics_tex: str,
+    *,
+    args: argparse.Namespace,
+    stove_figure_block: str,
+    has_resolved_stove_image: bool,
+) -> str:
+    """Preserve manual header edits in AUTO: METADATA while refreshing auto-populated metrics."""
+    if METRICS_SECTION_COMMENT in existing_block:
+        header_text = existing_block.split(METRICS_SECTION_COMMENT, 1)[0].rstrip()
+    else:
+        metric_line_re = re.compile(
+            r"^\s*%?\s*\\newcommand\{\\(?:" + "|".join(AUTO_METRIC_MACROS) + r")\}\{"
+        )
+        kept = [line for line in existing_block.splitlines() if not metric_line_re.match(line)]
+        header_text = "\n".join(kept).rstrip()
+
+    for attr, macro in (
+        ("stove_name", "StoveName"),
+        ("client", "ClientName"),
+        ("author", "ReportAuthor"),
+        ("author_role", "ReportAuthorRole"),
+        ("date", "ReportDate"),
+        ("approver", "ReportApprover"),
+        ("approver_role", "ReportApproverRole"),
+        ("stove_caption", "StoveCaption"),
+    ):
+        val = getattr(args, attr)
+        if val is not None:
+            header_text = replace_single_line_macro(header_text, macro, escape_latex(val))
+
+    if args.stove_image is not None:
+        header_text = replace_stove_figure_block(header_text, stove_figure_block)
+    elif has_resolved_stove_image:
+        match = _STOVE_FIGURE_BLOCK_RE.search(header_text)
+        existing_fig_block = match.group(0) if match else ""
+        if r"\todo{" in existing_fig_block or stove_figure_block not in existing_fig_block:
+            header_text = replace_stove_figure_block(header_text, stove_figure_block)
+
+    return f"{header_text}\n\n{metrics_tex}"
+
+
 def replace_marker_block(text: str, marker: str, replacement: str) -> str:
     """Replace content between '% === BEGIN AUTO: <marker> ===' and '% === END AUTO: <marker> ==='."""
     begin_tag = f"% === BEGIN AUTO: {marker} ==="
@@ -597,14 +755,19 @@ def main() -> int:
     parser.add_argument("--output-dir", type=Path, default=None, help="Output directory (default: <test_dir>)")
     parser.add_argument("--output-name", default=None, help="Output base filename without .tex (default: <stove_name>_report)")
     parser.add_argument("--stove-name", default=None, help="Stove name for title and prose")
-    parser.add_argument("--client", default="[Client Name]", help="Client organization name")
+    parser.add_argument("--client", default=None, help="Client organization name")
     parser.add_argument("--author", default=None, help="Report author name")
-    parser.add_argument("--author-role", default="Research and Design Engineer", help="Report author title")
-    parser.add_argument("--approver", default="Sam Bentson", help="Approver name")
-    parser.add_argument("--approver-role", default="Lab Manager", help="Approver title")
-    parser.add_argument("--date", default=dt.date.today().strftime("%m/%d/%Y"), help="Report date (MM/DD/YYYY)")
+    parser.add_argument("--author-role", default=None, help="Report author title")
+    parser.add_argument("--approver", default=None, help="Approver name")
+    parser.add_argument("--approver-role", default=None, help="Approver title")
+    parser.add_argument("--date", default=None, help="Report date (MM/DD/YYYY)")
     parser.add_argument("--stove-image", type=Path, default=None, help="Optional cover photo of the stove")
     parser.add_argument("--stove-caption", default=None, help="Optional Figure 1 caption")
+    parser.add_argument(
+        "--update-existing",
+        action="store_true",
+        help="Update an existing .tex report in output_dir in place, preserving manual edits outside data blocks and manual header metadata.",
+    )
     parser.add_argument("--compile", action="store_true", help="Compile generated .tex with pdflatex (3 passes)")
     args = parser.parse_args()
 
@@ -640,6 +803,7 @@ def main() -> int:
             shutil.copy2(src, fig_dir / static_name)
 
     # Cover stove image: explicit --stove-image > output_dir/figures/fig1_stove.* > template figures/fig1_stove.*
+    has_resolved_stove_image = False
     if args.stove_image:
         stove_img_src = args.stove_image.resolve()
         if not stove_img_src.exists():
@@ -648,16 +812,19 @@ def main() -> int:
         cover_dst_name = f"fig1_stove{stove_img_src.suffix.lower()}"
         copy_image_auto_orient(stove_img_src, fig_dir / cover_dst_name)
         stove_figure_block = rf"\includegraphics[width=4.0in,height=3.9in,keepaspectratio]{{figures/{cover_dst_name}}}"
+        has_resolved_stove_image = True
     else:
         out_stove_img = find_stove_image_in_dir(fig_dir)
         tmpl_stove_img = find_stove_image_in_dir(template_fig_dir)
         if out_stove_img is not None:
             copy_image_auto_orient(out_stove_img, out_stove_img)
             stove_figure_block = rf"\includegraphics[width=4.0in,height=3.9in,keepaspectratio]{{figures/{out_stove_img.name}}}"
+            has_resolved_stove_image = True
         elif tmpl_stove_img is not None:
             cover_dst_name = f"fig1_stove{tmpl_stove_img.suffix.lower()}"
             copy_image_auto_orient(tmpl_stove_img, fig_dir / cover_dst_name)
             stove_figure_block = rf"\includegraphics[width=4.0in,height=3.9in,keepaspectratio]{{figures/{cover_dst_name}}}"
+            has_resolved_stove_image = True
         else:
             stove_figure_block = (
                 r"\fbox{\parbox{4.2in}{\centering\vspace{1.2in}"
@@ -682,46 +849,55 @@ def main() -> int:
     table9_tex = parse_qc_longtable(wb["Quality Control"])
 
     num_replicates = str(len(replicates) if replicates else 5)
-    metadata_tex = "\n".join([
-        rf"\newcommand{{\StoveName}}{{{escape_latex(stove_name)}}}",
-        rf"\newcommand{{\ClientName}}{{{escape_latex(args.client)}}}",
-        r"\newcommand{\ReportTitle}{Laboratory Testing of the \StoveName}",
-        r"\newcommand{\ReportSubtitleOne}{In compliance with ISO 19867-1:2018}",
-        r"\newcommand{\ReportSubtitleTwo}{Including fuel use and emissions}",
-        rf"\newcommand{{\ReportAuthor}}{{{escape_latex(author)}}}",
-        rf"\newcommand{{\ReportAuthorRole}}{{{escape_latex(args.author_role)}}}",
-        rf"\newcommand{{\ReportDate}}{{{escape_latex(args.date)}}}",
-        rf"\newcommand{{\ReportApprover}}{{{escape_latex(args.approver)}}}",
-        rf"\newcommand{{\ReportApproverRole}}{{{escape_latex(args.approver_role)}}}",
-        "",
-        rf"\newcommand{{\StoveCaption}}{{{stove_caption}}}",
-        r"\newcommand{\StoveFigureBlock}{%",
-        rf"  {stove_figure_block}%",
-        r"}",
-        "",
-        "% Auto-populated summary & environmental metrics",
-        rf"\newcommand{{\TierEffNoChar}}{{{tiers['eff_no_char']}}}",
-        rf"\newcommand{{\TierEffWithChar}}{{{tiers['eff_with_char']}}}",
-        rf"\newcommand{{\TierPM}}{{{tiers['pm']}}}",
-        rf"\newcommand{{\TierCO}}{{{tiers['co']}}}",
-        rf"\newcommand{{\NumReplicates}}{{{num_replicates}}}",
-        rf"\newcommand{{\TestDateRange}}{{{energy_meta['date_range']}}}",
-        rf"\newcommand{{\LabTempMin}}{{{energy_meta['temp_min']}}}",
-        rf"\newcommand{{\LabTempMax}}{{{energy_meta['temp_max']}}}",
-        rf"\newcommand{{\LabRHMin}}{{{energy_meta['rh_min']}}}",
-        rf"\newcommand{{\LabRHMax}}{{{energy_meta['rh_max']}}}",
-        rf"\newcommand{{\LabPressMin}}{{{energy_meta['press_min']}}}",
-        rf"\newcommand{{\LabPressMax}}{{{energy_meta['press_max']}}}",
-        rf"\newcommand{{\FuelSpecies}}{{{energy_meta['fuel_species']}}}",
-        rf"\newcommand{{\FuelDimensions}}{{{energy_meta['fuel_dims']}}}",
-        rf"\newcommand{{\FuelMC}}{{{fuel_meta.get('fuel_mc', energy_meta['fuel_mc'])}}}",
-        rf"\newcommand{{\FuelHHV}}{{{fuel_meta.get('fuel_hhv', '[HHV]')}}}",
-        rf"\newcommand{{\FuelLHV}}{{{fuel_meta.get('fuel_lhv', '[LHV]')}}}",
-        rf"\newcommand{{\CharLHV}}{{{fuel_meta.get('char_lhv', '[Char LHV]')}}}",
-        rf"\newcommand{{\FuelEHV}}{{{fuel_meta.get('fuel_ehv', '[EHV]')}}}",
-    ])
+    metrics_tex = build_metrics_metadata_tex(tiers, num_replicates, energy_meta, fuel_meta)
 
-    tex_content = template_path.read_text(encoding="utf-8")
+    existing_tex = find_existing_report_tex(output_dir, output_name) if args.update_existing else None
+    if existing_tex is not None:
+        out_tex = existing_tex
+        output_name = existing_tex.stem
+        tex_content = existing_tex.read_text(encoding="utf-8")
+        print(f"Updating existing LaTeX report: {out_tex}")
+        existing_meta = extract_marker_block(tex_content, "METADATA")
+        if existing_meta is not None:
+            metadata_tex = merge_existing_metadata(
+                existing_meta,
+                metrics_tex,
+                args=args,
+                stove_figure_block=stove_figure_block,
+                has_resolved_stove_image=has_resolved_stove_image,
+            )
+        else:
+            metadata_tex = metrics_tex
+    else:
+        if args.update_existing:
+            print(f"No existing report .tex found in {output_dir}; creating new report from template.")
+        client = args.client if args.client is not None else "[Client Name]"
+        author_role = args.author_role if args.author_role is not None else "Research and Design Engineer"
+        approver = args.approver if args.approver is not None else "Sam Bentson"
+        approver_role = args.approver_role if args.approver_role is not None else "Lab Manager"
+        report_date = args.date if args.date is not None else dt.date.today().strftime("%m/%d/%Y")
+        out_tex = output_dir / f"{output_name}.tex"
+        tex_content = template_path.read_text(encoding="utf-8")
+        metadata_tex = "\n".join([
+            rf"\newcommand{{\StoveName}}{{{escape_latex(stove_name)}}}",
+            rf"\newcommand{{\ClientName}}{{{escape_latex(client)}}}",
+            r"\newcommand{\ReportTitle}{Laboratory Testing of the \StoveName}",
+            r"\newcommand{\ReportSubtitleOne}{In compliance with ISO 19867-1:2018}",
+            r"\newcommand{\ReportSubtitleTwo}{Including fuel use and emissions}",
+            rf"\newcommand{{\ReportAuthor}}{{{escape_latex(author)}}}",
+            rf"\newcommand{{\ReportAuthorRole}}{{{escape_latex(author_role)}}}",
+            rf"\newcommand{{\ReportDate}}{{{escape_latex(report_date)}}}",
+            rf"\newcommand{{\ReportApprover}}{{{escape_latex(approver)}}}",
+            rf"\newcommand{{\ReportApproverRole}}{{{escape_latex(approver_role)}}}",
+            "",
+            rf"\newcommand{{\StoveCaption}}{{{stove_caption}}}",
+            r"\newcommand{\StoveFigureBlock}{%",
+            rf"  {stove_figure_block}%",
+            r"}",
+            "",
+            metrics_tex,
+        ])
+
     tex_content = replace_marker_block(tex_content, "METADATA", metadata_tex)
     tex_content = replace_marker_block(tex_content, "SUMMARY_TABLE", summary_tex)
     tex_content = replace_marker_block(tex_content, "APPENDIX_A_TABLES", appendix_a_tex)
@@ -729,9 +905,9 @@ def main() -> int:
     tex_content = replace_marker_block(tex_content, "TABLE_8_BKG_CARBON", table8_tex)
     tex_content = replace_marker_block(tex_content, "TABLE_9_QC", table9_tex)
 
-    out_tex = output_dir / f"{output_name}.tex"
     out_tex.write_text(tex_content, encoding="utf-8")
-    print(f"Generated LaTeX report: {out_tex}")
+    action_label = "Updated" if existing_tex is not None else "Generated"
+    print(f"{action_label} LaTeX report: {out_tex}")
 
     if args.compile:
         for pass_num in range(1, 4):
