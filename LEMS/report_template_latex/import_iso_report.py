@@ -876,7 +876,7 @@ def main() -> int:
         tex_content = template_path.read_text(encoding="utf-8")
 
     def should_update(marker: str) -> bool:
-        return True if not is_update else has_marker_block(tex_content, marker)
+        return has_marker_block(tex_content, marker)
 
     # Prepare figures directory inside output_dir
     fig_dir = output_dir / "figures"
@@ -1030,22 +1030,19 @@ def main() -> int:
 
     updated_markers: list[str] = []
     for marker, replacement in block_replacements:
-        if not is_update:
-            tex_content = replace_marker_block(tex_content, marker, replacement or "")
-            updated_markers.append(marker)
+        if not has_marker_block(tex_content, marker):
+            context = "existing report" if is_update else f"template {template_path.name}"
+            print(f"[INFO] Skipping omitted section in {context}: {marker}")
+        elif is_update and marker == "APPENDIX_B_FIGURES" and not replicates:
+            print("[INFO] No replicate folders found; keeping existing APPENDIX_B_FIGURES block.")
+        elif replacement is None:
+            print(f"[INFO] Skipping {marker}: required Excel sheet not found in {excel_path.name}.")
         else:
-            if not has_marker_block(tex_content, marker):
-                print(f"[INFO] Skipping omitted section in existing report: {marker}")
-            elif marker == "APPENDIX_B_FIGURES" and not replicates:
-                print("[INFO] No replicate folders found; keeping existing APPENDIX_B_FIGURES block.")
-            elif replacement is None:
-                print(f"[INFO] Skipping {marker}: required Excel sheet not found in {excel_path.name}.")
-            else:
-                tex_content = replace_marker_block(tex_content, marker, replacement)
-                updated_markers.append(marker)
+            tex_content = replace_marker_block(tex_content, marker, replacement)
+            updated_markers.append(marker)
 
-    if is_update and not updated_markers:
-        print(f"Error: No recognizable AUTO marker blocks found to update in {out_tex}", file=sys.stderr)
+    if not updated_markers:
+        print(f"Error: No recognizable AUTO marker blocks found in {out_tex if is_update else template_path}", file=sys.stderr)
         return 1
 
     # Warn if body prose references a Tier macro whose row is absent from ISO Report Table

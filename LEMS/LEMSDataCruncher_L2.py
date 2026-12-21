@@ -713,16 +713,26 @@ while var != 'exit':
         script_dir = os.path.dirname(os.path.abspath(__file__))
         latex_dir = os.path.join(script_dir, 'report_template_latex')
         latex_script = os.path.join(latex_dir, 'import_iso_report.py')
-        latex_template = os.path.join(latex_dir, 'report_template.tex')
         excel_path = os.path.join(folder_path, 'ISOReport.xlsx')
+
+        available_templates = []
+        if os.path.isdir(latex_dir):
+            tex_files = [
+                os.path.join(latex_dir, f)
+                for f in os.listdir(latex_dir)
+                if f.lower().endswith('.tex') and os.path.isfile(os.path.join(latex_dir, f))
+            ]
+            default_tmpl = os.path.join(latex_dir, 'report_template.tex')
+            tex_files.sort(key=lambda p: (0 if os.path.normcase(p) == os.path.normcase(default_tmpl) else 1, os.path.basename(p).lower()))
+            available_templates = tex_files
 
         if not os.path.isfile(excel_path):
             line = 'ISOReport.xlsx not found in ' + folder_path + '. Run step 13 first.'
             print(line)
             logs.append(line)
             updatedonelisterror(donelist, var)
-        elif not os.path.isfile(latex_script) or not os.path.isfile(latex_template):
-            line = 'LaTeX report script or template not found in ' + latex_dir
+        elif not os.path.isfile(latex_script) or not available_templates:
+            line = 'LaTeX report script or templates not found in ' + latex_dir
             print(line)
             logs.append(line)
             updatedonelisterror(donelist, var)
@@ -746,58 +756,107 @@ while var != 'exit':
                 else None
             )
 
-            cmd = [
-                sys.executable,
-                latex_script,
-                folder_path,
-                '--template', latex_template,
-                '--excel', excel_path,
-            ]
+            selected_template = available_templates[0]
+            use_existing = False
+            client = ''
+            template_error = False
+
             has_pdflatex = shutil.which('pdflatex') is not None
+            compile_pdf = False
+
             if inputmethod == '1':
                 if existing_tex is not None:
                     print('Existing LaTeX report found: ' + os.path.basename(existing_tex))
                     update_ans = input('Update existing report keeping manual edits? (y/n) [y]: ').strip().lower()
-                    if update_ans in ('', 'y', 'yes'):
-                        cmd.append('--update-existing')
+                    use_existing = update_ans in ('', 'y', 'yes')
+
+                if not use_existing:
+                    print('Available LaTeX templates:')
+                    for idx, tmpl_path in enumerate(available_templates, 1):
+                        suffix = ' (default)' if idx == 1 else ''
+                        print('  ' + str(idx) + ' : ' + os.path.basename(tmpl_path) + suffix)
+                    print('  c : choose a custom .tex template file')
+                    tmpl_choice = input('Select template [1]: ').strip()
+                    if tmpl_choice == '':
+                        selected_template = available_templates[0]
+                    elif tmpl_choice.lower() == 'c':
+                        custom_path = ''
+                        if inputmode != 'cli':
+                            try:
+                                import tkinter as tk
+                                from tkinter import filedialog
+                                _tk_root = tk.Tk()
+                                _tk_root.withdraw()
+                                custom_path = filedialog.askopenfilename(
+                                    title='Select LaTeX template (.tex)',
+                                    initialdir=latex_dir,
+                                    filetypes=[('LaTeX files', '*.tex'), ('All files', '*.*')],
+                                ) or ''
+                                _tk_root.destroy()
+                            except Exception:
+                                custom_path = input('Enter path to custom .tex template: ').strip().strip('"').strip("'")
+                        else:
+                            custom_path = input('Enter path to custom .tex template: ').strip().strip('"').strip("'")
+                        if custom_path and os.path.isfile(custom_path):
+                            selected_template = custom_path
+                        else:
+                            line = 'Custom LaTeX template not selected or not found.'
+                            print(line)
+                            logs.append(line)
+                            updatedonelisterror(donelist, var)
+                            template_error = True
+                    elif tmpl_choice.isdigit() and 1 <= int(tmpl_choice) <= len(available_templates):
+                        selected_template = available_templates[int(tmpl_choice) - 1]
                     else:
+                        print('Invalid template selection; defaulting to ' + os.path.basename(selected_template))
+
+                    if not template_error:
                         client = input('Enter client name (press Enter to leave default): ').strip()
-                        if client:
-                            cmd.extend(['--client', client])
-                else:
-                    client = input('Enter client name (press Enter to leave default): ').strip()
-                    if client:
-                        cmd.extend(['--client', client])
-                if has_pdflatex:
-                    compile_ans = input('Compile LaTeX report to PDF with pdflatex? (y/n) [y]: ').strip().lower()
-                    if compile_ans in ('', 'y', 'yes'):
-                        cmd.append('--compile')
-                else:
-                    line = 'pdflatex not found on PATH; generating .tex file only.'
-                    print(line)
-                    logs.append(line)
+
+                if not template_error:
+                    if has_pdflatex:
+                        compile_ans = input('Compile LaTeX report to PDF with pdflatex? (y/n) [y]: ').strip().lower()
+                        compile_pdf = compile_ans in ('', 'y', 'yes')
+                    else:
+                        line = 'pdflatex not found on PATH; generating .tex file only.'
+                        print(line)
+                        logs.append(line)
             else:
-                cmd.append('--update-existing')
-                if has_pdflatex:
+                use_existing = True
+                compile_pdf = has_pdflatex
+
+            if not template_error:
+                cmd = [
+                    sys.executable,
+                    latex_script,
+                    folder_path,
+                    '--template', selected_template,
+                    '--excel', excel_path,
+                ]
+                if use_existing:
+                    cmd.append('--update-existing')
+                elif client:
+                    cmd.extend(['--client', client])
+                if compile_pdf:
                     cmd.append('--compile')
-            try:
-                proc = subprocess.run(cmd)
-                if proc.returncode == 0:
-                    updatedonelist(donelist, var)
-                    line = '\nstep ' + var + ': ' + funs[int(var) - 1] + ' done, back to main menu'
+                try:
+                    proc = subprocess.run(cmd)
+                    if proc.returncode == 0:
+                        updatedonelist(donelist, var)
+                        line = '\nstep ' + var + ': ' + funs[int(var) - 1] + ' done, back to main menu'
+                        print(line)
+                        logs.append(line)
+                    else:
+                        line = 'Error: LaTeX report script exited with code ' + str(proc.returncode)
+                        print(line)
+                        logs.append(line)
+                        updatedonelisterror(donelist, var)
+                except Exception as e:
+                    line = 'Error: ' + str(e)
                     print(line)
-                    logs.append(line)
-                else:
-                    line = 'Error: LaTeX report script exited with code ' + str(proc.returncode)
-                    print(line)
+                    traceback.print_exception(type(e), e, e.__traceback__)
                     logs.append(line)
                     updatedonelisterror(donelist, var)
-            except Exception as e:
-                line = 'Error: ' + str(e)
-                print(line)
-                traceback.print_exception(type(e), e, e.__traceback__)
-                logs.append(line)
-                updatedonelisterror(donelist, var)
 
     elif var == '15': #Compare data (formatted)
         error = 0 #reset error counter

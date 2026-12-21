@@ -1,0 +1,468 @@
+\RequirePackage{fix-cm}
+\documentclass[11pt,letterpaper]{article}
+
+% ==============================================================================
+% Template Metadata & Auto-Populated Data Macros
+% ==============================================================================
+\newcommand{\todo}[1]{\textcolor{red!75!black}{\textbf{[TODO:} #1\textbf{]}}}
+
+% === BEGIN AUTO: METADATA ===
+\newcommand{\StoveName}{[Stove Name]}
+\newcommand{\ClientName}{[Client Name]}
+\newcommand{\ReportTitle}{Laboratory Testing of the \StoveName}
+\newcommand{\ReportSubtitleOne}{In compliance with ISO 19867-1:2018}
+\newcommand{\ReportSubtitleTwo}{Including fuel use and emissions}
+\newcommand{\ReportAuthor}{[Author Name]}
+\newcommand{\ReportAuthorRole}{Research and Design Engineer}
+\newcommand{\ReportDate}{[MM/DD/YYYY]}
+%\newcommand{\ReportApprover}{Sam Bentson}
+%\newcommand{\ReportApproverRole}{Lab Manager}
+
+\newcommand{\StoveCaption}{\todo{Describe the \StoveName{} cookstove, cooking vessel, and configuration.}}
+\newcommand{\StoveFigureBlock}{%
+  \fbox{\parbox{4.2in}{\centering\vspace{1.2in}\todo{Insert photo of \StoveName{} (\texttt{--stove-image})}\vspace{1.2in}}}%
+}
+
+% Auto-populated summary & environmental metrics
+\newcommand{\TierEffNoChar}{[X]}
+\newcommand{\TierEffWithChar}{[X]}
+\newcommand{\TierPM}{[X]}
+\newcommand{\TierCO}{[X]}
+\newcommand{\NumReplicates}{5}
+\newcommand{\TestDateRange}{[Test Date(s)]}
+\newcommand{\LabTempMin}{[T\_min]}
+\newcommand{\LabTempMax}{[T\_max]}
+\newcommand{\LabRHMin}{[RH\_min]}
+\newcommand{\LabRHMax}{[RH\_max]}
+\newcommand{\LabPressMin}{[P\_min]}
+\newcommand{\LabPressMax}{[P\_max]}
+\newcommand{\FuelSpecies}{[Fuel Species]}
+\newcommand{\FuelDimensions}{[Fuel Dimensions]}
+\newcommand{\FuelMC}{[MC]}
+\newcommand{\FuelHHV}{[HHV]}
+\newcommand{\FuelLHV}{[LHV]}
+\newcommand{\CharLHV}{[Char LHV]}
+\newcommand{\FuelEHV}{[EHV]}
+% === END AUTO: METADATA ===
+
+% ==============================================================================
+% Packages & Typography
+% ==============================================================================
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage{textcomp}
+\usepackage{tgtermes}        % Serif body font (Cambria-like)
+\usepackage{tgheros}         % Sans-serif headings font (Calibri-like)
+\usepackage{microtype}
+\usepackage[margin=1in]{geometry}
+\usepackage[table]{xcolor}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{array}
+\usepackage{tabularx}
+\usepackage{longtable}
+\usepackage{multirow}
+\usepackage{pdflscape}
+\usepackage{titlesec}
+\usepackage{fancyhdr}
+\usepackage{caption}
+\usepackage{float}
+\usepackage[hidelinks,bookmarksnumbered]{hyperref}
+
+% ==============================================================================
+% Color Palette (Matched to Word Template Theme)
+% ==============================================================================
+\definecolor{TitleBlue}{HTML}{17365D}
+\definecolor{Heading1Blue}{HTML}{345A8A}
+\definecolor{AccentBlue}{HTML}{4F81BD}
+\definecolor{TableHeaderGray}{HTML}{D3D3D3}
+\definecolor{TableSubheaderGray}{HTML}{D9D9D9}
+\definecolor{TableGroupLavender}{HTML}{E6E6FA}
+
+% ==============================================================================
+% Section, Caption & Page Styling
+% ==============================================================================
+\setcounter{secnumdepth}{3}
+\setcounter{tocdepth}{3}
+
+\titleformat{\section}{\normalfont\sffamily\fontsize{16}{19}\selectfont\bfseries\color{Heading1Blue}}{\thesection.}{0.6em}{}
+\titleformat{\subsection}{\normalfont\sffamily\fontsize{13}{16}\selectfont\bfseries\color{AccentBlue}}{\thesubsection}{0.6em}{}
+\titleformat{\subsubsection}{\normalfont\sffamily\fontsize{11}{14}\selectfont\bfseries\color{AccentBlue}}{\thesubsubsection}{0.6em}{}
+
+\captionsetup{
+  font={small,bf},
+  labelfont={color=AccentBlue},
+  textfont={color=AccentBlue},
+  justification=raggedright,
+  singlelinecheck=false
+}
+\captionsetup[table]{position=top}
+\captionsetup[figure]{position=bottom}
+
+\pagestyle{fancy}
+\fancyhf{}
+\fancyfoot[C]{\thepage}
+\renewcommand{\headrulewidth}{0pt}
+\renewcommand{\footrulewidth}{0pt}
+
+\setlength{\parskip}{6pt}
+\setlength{\parindent}{0pt}
+
+% Shared Summary of Results Table Macro (used in Executive Summary & Results)
+\newcommand{\SummaryResultsTable}[2]{%
+  \begin{table}[H]
+  \centering
+  \footnotesize
+  \caption{#1}
+  \label{#2}
+  \setlength{\tabcolsep}{5pt}
+  \renewcommand{\arraystretch}{1.18}
+  \begin{tabular}{|>{\raggedright\arraybackslash}p{1.95in}|l|c|c|c|c|c|}
+  \hline
+% === BEGIN AUTO: SUMMARY_TABLE ===
+\rowcolor{TableHeaderGray}
+\multicolumn{2}{|l|}{} & \multicolumn{4}{c|}{\textbf{Test Sequence Phase}} & \\ \cline{3-6}
+\rowcolor{TableHeaderGray}
+\multicolumn{2}{|l|}{\multirow{-2}{*}{\textbf{Metric}}} & \textbf{High} & \textbf{Medium} & \textbf{Low} & \textbf{Combined} & \multirow{-2}{*}{\textbf{Tier Rating}} \\ \hline
+\multirow{3}{*}{\raggedright\arraybackslash Thermal Efficiency without char (\%)} & Mean & -- & -- & -- & -- & \multirow{3}{*}{--} \\
+\cline{2-6}
+ & SD & -- & -- & -- & -- &  \\
+\cline{2-6}
+ & 90\% CI & -- & -- & -- & -- &  \\
+\hline
+\multirow{3}{*}{\raggedright\arraybackslash Thermal Efficiency with char (\%)} & Mean & -- & -- & -- & -- & \multirow{3}{*}{--} \\
+\cline{2-6}
+ & SD & -- & -- & -- & -- &  \\
+\cline{2-6}
+ & 90\% CI & -- & -- & -- & -- &  \\
+\hline
+\multirow{2}{*}{\raggedright\arraybackslash Char Energy Productivity (\%)} & Mean & -- & -- & -- & -- & \multirow{2}{*}{N/A} \\
+\cline{2-6}
+ & SD & -- & -- & -- & -- &  \\
+\hline
+\multirow{2}{*}{\raggedright\arraybackslash Char Mass Productivity (\%)} & Mean & -- & -- & -- & -- & \multirow{2}{*}{N/A} \\
+\cline{2-6}
+ & SD & -- & -- & -- & -- &  \\
+\hline
+\multirow{2}{*}{\raggedright\arraybackslash Cooking Power (kW)} & Mean & -- & -- & -- & \multicolumn{2}{c|}{\multirow{2}{*}{N/A}} \\
+\cline{2-5}
+ & SD & -- & -- & -- & \multicolumn{2}{c|}{} \\
+\hline
+\multirow{2}{*}{\raggedright\arraybackslash Fuel Burning Rate (g/min)} & Mean & -- & -- & -- & \multicolumn{2}{c|}{\multirow{2}{*}{N/A}} \\
+\cline{2-5}
+ & SD & -- & -- & -- & \multicolumn{2}{c|}{} \\
+\hline
+\multirow{3}{*}{\raggedright\arraybackslash PM\textsubscript{2.5} per useful energy (mg/MJ)} & Mean & -- & -- & -- & -- & \multirow{3}{*}{--} \\
+\cline{2-6}
+ & SD & -- & -- & -- & -- &  \\
+\cline{2-6}
+ & 90\% CI & -- & -- & -- & -- &  \\
+\hline
+\multirow{3}{*}{\raggedright\arraybackslash CO per useful energy (g/MJ)} & Mean & -- & -- & -- & -- & \multirow{3}{*}{--} \\
+\cline{2-6}
+ & SD & -- & -- & -- & -- &  \\
+\cline{2-6}
+ & 90\% CI & -- & -- & -- & -- &  \\
+\hline
+Safety & Score & \multicolumn{4}{c|}{} & N/A \\ \hline
+Durability & Score & \multicolumn{4}{c|}{} & N/A \\ \hline
+% === END AUTO: SUMMARY_TABLE ===
+  \end{tabular}
+  \end{table}
+}
+
+\begin{document}
+
+% ==============================================================================
+% Title Page
+% ==============================================================================
+\hypersetup{pageanchor=false}
+\begin{titlepage}
+\thispagestyle{empty}
+\begin{center}
+  \includegraphics[width=5.8in]{figures/logo_aprovecho.jpg}
+\end{center}
+
+\vspace{0.3in}
+
+{\noindent\sffamily\fontsize{26}{31}\selectfont\color{TitleBlue} \ReportTitle\par}
+\vspace{4pt}
+{\color{AccentBlue}\hrule height 1.5pt}
+\vspace{0.15in}
+
+{\noindent\sffamily\large\itshape\color{AccentBlue}
+\ReportSubtitleOne\\
+\ReportSubtitleTwo\par}
+
+\vspace{0.25in}
+
+Prepared by \ReportAuthor, \ReportAuthorRole, on \ReportDate\\
+%Approved by \ReportApprover, \ReportApproverRole
+
+\vspace{0.2in}
+
+\begin{center}
+  \captionsetup{hypcap=false}
+  \StoveFigureBlock
+  \captionof{figure}{\StoveCaption}
+  \label{fig:stove}
+\end{center}
+
+\vfill
+\noindent\textbf{Prepared for:} \ClientName
+\end{titlepage}
+\hypersetup{pageanchor=true}
+\pagenumbering{arabic}
+
+% ==============================================================================
+% Table of Contents
+% ==============================================================================
+\tableofcontents
+\clearpage
+
+% ==============================================================================
+% Front Matter Sections
+% ==============================================================================
+\section*{List of acronyms}
+\addcontentsline{toc}{section}{List of acronyms}
+
+\begin{center}
+\small
+\setlength{\tabcolsep}{8pt}
+\renewcommand{\arraystretch}{1.18}
+\begin{tabular}{|l|l|}
+\hline
+\# & number count \\ \hline
+ARC & Aprovecho Research Center \\ \hline
+BC & Black Carbon \\ \hline
+C & degrees of temperature Celsius \\ \hline
+cal & calibration \\ \hline
+CI & Confidence Interval \\ \hline
+cm & centimeter \\ \hline
+CO & carbon monoxide \\ \hline
+CO\textsubscript{2} & carbon dioxide \\ \hline
+g & gram of mass \\ \hline
+H & hydrogen \\ \hline
+Hg & mercury \\ \hline
+hr & hour \\ \hline
+ISO & International Organization for Standardization \\ \hline
+J & joule \\ \hline
+kW & kilowatt \\ \hline
+L/min & liters per minute \\ \hline
+LEMS & Laboratory Emissions Monitoring System \\ \hline
+m/s & meters per second \\ \hline
+mg & milligram \\ \hline
+min & minute \\ \hline
+MJ & Megajoule \\ \hline
+MJd & megajoules delivered \\ \hline
+N & nitrogen \\ \hline
+NVLAP & National Voluntary Laboratory Accreditation Program (USA) \\ \hline
+O & oxygen \\ \hline
+PM\textsubscript{2.5} & Particulate Matter with aerodynamic diameter $\le$ 2.5 micrometers \\ \hline
+ppm & parts per million \\ \hline
+QC & Quality Control \\ \hline
+Rel & relative \\ \hline
+RH & Relative Humidity \\ \hline
+SD & Standard Deviation \\ \hline
+\textmu{}g & micro-gram \\ \hline
+\end{tabular}
+\end{center}
+
+\section*{Executive Summary}
+\addcontentsline{toc}{section}{Executive Summary}
+
+The \StoveName{} cookstove was tested at the Aprovecho Laboratory (\TestDateRange{}). Standard laboratory tests were carried out using the ARC Laboratory Emissions Monitoring System (LEMS) and the ISO 19867-1:2018 Water Heating Test at three power levels (high, medium, and low) across \NumReplicates{} replicates. \todo{Summarize test fuel, ignition/starting method, cooking vessel, and pot skirt (if any).} The primary ISO metrics are provided in Table~\ref{tab:summary-exec} and are shown against the ISO 19867-3:2018 Voluntary Tiers of Performance. The stove was rated Tier \TierEffNoChar{} for thermal efficiency without char, Tier \TierEffWithChar{} for thermal efficiency with char, Tier \TierPM{} for PM\textsubscript{2.5} emissions, and Tier \TierCO{} for CO emissions. \todo{Add any stove-specific notes on thermal efficiency, char productivity, or fuel classification.}
+
+\SummaryResultsTable{Summary of results}{tab:summary-exec}
+
+% ==============================================================================
+% Main Body
+% ==============================================================================
+\section{Methods}
+
+\subsection{Description of the cookstove system tested}
+A cookstove system consists of the stove, cooking vessel, pot skirt, fuel, and operating procedure. The default operating procedure used for testing is the written instructions provided by the manufacturer, or operation as intended by the manufacturer. Actual performance of a cookstove used in the field may vary if the system is not operated as tested.
+
+\subsubsection{Stove and operating procedures}
+\todo{Describe the \StoveName{} stove architecture (materials, air supply, dimensions) and how firepower was modulated at high, medium, and low power levels.}
+
+\subsubsection{Starting sequence}
+\todo{Describe the ignition/starting sequence (e.g., kindling, charcoal/alcohol mass, match ignition).}
+
+\subsubsection{Fuel}
+The stove was tested with \FuelSpecies{} fuel (dimensions: \FuelDimensions{}). \todo{Add fuel source, cross-section, and preparation details.} A moisture content of \FuelMC{}\% (wet basis) was measured. The fuel had a higher heating value of \FuelHHV{} kJ/kg (dry sample).
+
+The Lower Heating Value of both the wood and the charcoal was calculated based on the method specified in the ISO protocol, which depends on the chemical composition of the fuel. The percentage of H, O, and N of the wood and charcoal was assumed based on the HHV to LHV correction factors found in the Water Boiling Test 4.2.4. Using the correction factors the resulting Lower Heating Value of the wood was \FuelLHV{} kJ/kg, and for the charcoal it was \CharLHV{} kJ/kg.
+
+The Effective Heating Value of the wood was found to be \FuelEHV{} kJ/kg using the calculation specified in the ISO protocol which is dependent on moisture content.
+
+\subsubsection{The cooking vessel}
+\todo{Describe the cooking vessel (pot capacity, material, dimensions) and pot skirt/channel gap (if used).}
+
+\subsection{Laboratory operational conditions}
+The environmental conditions of the laboratory were measured prior to each test. The air temperature was between \LabTempMin{} C and \LabTempMax{} C. The RH was between \LabRHMin{}\% and \LabRHMax{}\%. The atmospheric pressure was between \LabPressMin{} in Hg and \LabPressMax{} in Hg. Doors and windows were left closed in the lab resulting in zero wind in the lab. The hood face velocity was measured at the current hood and flow configuration and confirmed to be ISO compliant.
+
+\subsection{Testing Procedure}
+
+\subsubsection{Standard ISO protocol}
+\begin{figure}[H]
+  \centering
+  \includegraphics[width=4.6in]{figures/fig2_iso_phases.png}
+  \caption{Diagram of the testing phases for a stove tested at three power levels (ISO, 2018).}
+  \label{fig:iso-phases}
+\end{figure}
+
+ISO 19867-1:2018 provides a laboratory test for cookstoves to be evaluated with performance metrics such as thermal efficiency and emissions released per unit energy delivered to the cooking pot. The procedure primarily involves heating or boiling and evaporating water, but each test phase is carried out for 30 minutes (plus shutdown time) at an attempted constant power level. The simulated cooking task for all three power levels is to heat water in a pot. Energy that goes into the pot is accounted for by measuring, over the test period, the temperature rise of the water and the amount of water that evaporates. The mass of emissions released by the stove is measured during the full combustion cycle, which includes the startup phase, the steady state phase, and the shutdown phase. The ISO protocol calls for each power level test to be carried out in sequence. The high power test is therefore done with the stove body at room temperature, and the medium and low power tests are therefore done with the stove body heated by the fire to well above ambient temperature. The heated condition is referred to as a hot start.
+
+\subsubsection{Deviations from the standard ISO protocol}
+\todo{Document any deviations from ISO 19867-1:2018, or state that there were no deviations.}
+
+\subsection{Emissions and Fuel Measurements}
+Evaluation of a cookstove with ISO 19867-1:2018 consists of measurements that are related to fuel use, emissions, safety, and durability. The instruments used to take the measurements are described in the following sections.
+
+\subsubsection{Fuel use}
+The direct measurements needed to evaluate the fuel use of a cookstove during the test are the mass of the water that was heated in the pot, the mass of water that was evaporated out of the pot, the mass of fuel used, and the temperature change of the water in the pot. Physical constants related to the fuel that are also needed are the lower heating value and moisture content of the fuel, as well as the water boiling temperature and its latent heat of evaporation. For these tests, a balance with 1 g resolution was used to obtain the masses, a silicone shielded thermocouple was used to obtain the water temperature, a bomb calorimeter was used to measure the higher heating value of the fuel, an elemental analyzer was used to determine the lower heating value of the fuel, and an oven was used to dry the fuel in order to determine its moisture content.
+
+\subsubsection{Emissions}
+Emissions measurements were made with the ARC Laboratory Emissions Monitoring System (LEMS). The LEMS has been manufactured by ARC since 2009 and is in use in laboratories worldwide. The LEMS is a total capture dilution tunnel emissions sampler with a pump and filter system for measuring PM\textsubscript{2.5} mass, a light scattering sensor for detecting PM\textsubscript{2.5} emissions events against time, and integrated CO and CO\textsubscript{2} gas sensors that are calibrated against reference gasses. The dimensions of the hood, the length of the dilution tunnel, and the location of the sample ports are in compliance with ISO 19867-1:2018.
+
+The gas and PM\textsubscript{2.5} sensors measure concentrations (mass/volume). The volumetric flow rate through the dilution tunnel, which is needed to calculate emission factors (mass/useful energy delivered) and rates (mass/time), is determined through a measurement of the gas temperature within the tunnel and the differential pressure across a Nailor FSA-06 Pitot static flow grid. The flow grid and its pressure transducer are calibrated against a Dwyer inclined oil manometer. The flow grid pressure amplification factor is calibrated via a velocity traverse using a Dwyer standard Pitot static tube and an ARC manufactured support bracket. The temperature sensors are calibrated against the theoretical phase change temperatures of water at local atmospheric pressure.
+
+The CO sensor is an Alphasense CO-AF with a range of 0 to 5000 ppm. The calibrated range is from 0 to 500 ppm using reference gas from Mesa labs certified to within 1\% of nominal. The temperature of the sample gas is measured near the sample port using an LM35 thermistor. The temperature induced zero and span drift of the Alphasense CO-AF is controlled in post processing based on a separate LM35 temperature measurement of the sample gas within the CO sensor housing. The lower limit of detection of the CO emissions factor (energy delivered basis) using the LEMS dilution tunnel is within Tier 5.
+
+The CO\textsubscript{2} sensor is a Viasala GMP252 with a range of 0 to 10,000 ppm. The calibrated range is 0 to 8000 ppm using reference gas from Mesa labs certified to within 1\% of nominal. The Viasala has onboard temperature compensation.
+
+The pump and filter PM\textsubscript{2.5} mass measurement system includes a rotameter to monitor the sample flow rate. The sample flow rate is controlled by a critical orifice. The rotameter and critical orifice are calibrated against a Bubble-O-Meter Quad manually operated bubble meter with volume graduations that are NIST traceable. The pre- and post-test masses of the 47 mm glass fiber filter are measured with a 0.01 mg resolution balance (Citizen CX265). It features an internal calibration weight. The accuracy and precision of the balance are monitored with an NVLAP (National Voluntary Laboratory Accreditation Program) certified external calibration weight that has a mass of 0.5 g +- 10 ug. A filter is used for each test phase, and the filters are conditioned for moisture load level in a desiccator prior to each measurement of their mass. The lower limit of detection for the gravimetric PM\textsubscript{2.5} measurement of emissions factors (energy delivered basis) using the LEMS dilution tunnel is within Tier 4 at 0.01 mg balance resolution when the sample flow rate is about 33 L/min.
+
+\subsection{Metrics}
+The three primary performance metrics are thermal efficiency and fugitive emissions of CO and PM\textsubscript{2.5} released per unit energy delivered to the cooking pot. Fugitive emissions are the emissions that escape from a cookstove into the surrounding space of the cooking environment, as opposed to total emissions which includes emissions that are removed via a chimney. These metrics have been mapped against Voluntary Tiers of Performance in ISO Technical Report 19867-3:2018. The maximum Tier score is 5 and the minimum score is 0. Separate tier ratings are specified for each metric. A Tier score of 0 indicates no improvement over the open fire. A Tier score of 5 for Thermal Efficiency means that the stove has the highest performance when compared against existing technology. A Tier of 5 for PM\textsubscript{2.5} or CO means that almost all users would not face adverse health effects from the stove as tested. Actual field use is known to result in higher emissions for many stove and fuel types. ISO 19867-3 also includes tier ratings for safety and durability.
+
+Thermal efficiency is defined as the quotient of energy delivered to the water in the cooking vessel over the energy expended by the fire. For biomass burning stoves, thermal efficiency is presented with and without an energy credit given for the char that is produced by the stove. Thermal Efficiency without char is applicable when users do not use the char remaining after cooking as fuel. Thermal Efficiency with char is applicable when users use the char remaining after cooking as fuel.
+
+The amount of charcoal produced by biomass burning stoves is quantified as ``Char mass productivity'' and ``Char energy productivity''. Both metrics are expressed as percentages. Char mass productivity is the mass of charcoal created divided by the mass of the wood consumed. Char energy productivity is similarly defined, but on an energy basis.
+
+Emissions per energy delivered to the cooking pot is a derived metric. It is calculated by dividing the mass of the emissions that were released by the stove by the amount of energy that the stove delivered to the cooking pot.
+
+The firepower of the stove is presented because it often influences the emission rates. The firepower is the rate of energy released by the fire. The burn rate of the fuel on a dry fuel basis is shown for the same reason.
+
+The cooking power is presented and is defined as the rate of energy that goes into the cooking pot and is used to compare stoves on the basis of their potential to complete a cooking task within a specified time.
+
+The measured emissions rates are presented because they may be used to estimate room emissions concentrations using models such as the single-zone box model. An implementation of the box model is available at aprovecho.org under the ``Project Planning'' menu item.
+
+\subsection{Voluntary Tiers of Performance}
+To better understand the results of this stove testing report, the essential definitions of the Voluntary Tiers of Performance for emissions that are presented in ISO 19867-3:2018 are paraphrased here. The Tiers of performance for PM\textsubscript{2.5} are based on the relative risk that children face of contracting an acute lower respiratory tract infection when exposed to a particular level of PM\textsubscript{2.5}. A Tier score of 5 corresponds to a relative risk of 1 (no extra risk compared to breathing clean air), and Tier 0 corresponds to a relative risk greater than 3.15. Tiers 1 to 4 represent a range of relative risk between Tiers 0 and 5.
+
+The Tiers for CO have four different mappings because less is known about the effects of low, chronic dosages. The primary mapping is the percent of homes that meet the WHO 24-hour air quality guideline of 6 ppm. Tier 1 is greater than or equal to 20\% of homes meet the guideline, Tier 4 is greater than or equal to 80\% of homes, with Tiers 2 and 3 evenly spaced. Tier 5 is greater than or equal to 90\% of homes.
+
+The secondary mapping for CO is the percent of homes in which the cook is exposed to less than an average of 230 mg/m\textsuperscript{3} (200 ppm) during the cooking event. After 2--3 hours at this level of exposure the cook experiences, according to footnote b of Table 11 in ISO 19867-3:2018, a ``slight headache and impaired judgment''. For Tier 1 it is greater than or equal to 90\% of homes, for Tier 2 it is greater than or equal to 97.1\% of homes, and for the higher Tiers it is all above 99\%.
+
+The third and fourth mappings for CO show the estimated 24 hr concentration and the cooking event concentration for 50\% of homes that use a cookstove with the given emission rate.
+
+\subsubsection{Statistical analysis and repeatability quality standard}
+For each metric, the report includes the confidence interval of the average (labeled conservative bound and upper bound in the tables in the Results section). The confidence interval was calculated using Student's t-distribution at a confidence level of 90\%. The ISO 19867-3:2018 Voluntary Tiers of Performance were calculated using the conservative bound of the confidence interval for each metric.
+
+\NumReplicates{} test replicates were conducted for each power level (high, medium, and low) per ISO 19867-1:2018, ``A minimum of five replicate tests shall be performed for each cookstove/fuel combination, and the number of replicates shall be reported. If greater statistical confidence is desired to meet user needs (e.g. for rating against performance targets), then more than five replicate tests should be conducted.''
+
+\section{Results}
+The results of each individual test are reported (Appendix~\ref{app:detailed-data}). The average results for each power level, and the average of the three power levels are shown in Table~\ref{tab:summary-results}. The simple arithmetic mean was used to report the average of the three power levels in the absence of field derived weighting factors.
+
+For each metric, in addition to the average result, the report includes the confidence interval (labeled CI in the Tables) and the standard deviation of the test replicates (labeled SD). The confidence interval was calculated using the Student's t-distribution at a confidence level of 90\%.
+
+To ensure the accuracy of the emissions data presented in this report the following quality control activities were carried out in accordance with the ISO standard: the dilution tunnel was cleaned before the testing series, the CO and CO\textsubscript{2} sensors were calibrated before the test series and a bias check was performed after the test series to ensure tolerable sensor drift, the system was checked for leaks on each day of testing, and it was demonstrated that the weight of the gravimetric filters were constant over two days.
+
+\SummaryResultsTable{Summary of results}{tab:summary-results}
+
+\clearpage
+\section{Discussion}
+
+\subsection{Interpretation of data and limitations}
+Testing a described stove system with repeatable methods provides a basis for comparison across stoves. When another stove is tested in the same manner, statistically significant differences can be determined. Analyzing stove performance at different power levels provides information on how the stove performs over a range of operating conditions.
+
+Cooking in the field can be different in many ways. These test results and Tier ratings are therefore not intended to serve as the sole basis for decisions about which technologies/fuels to promote for a given setting, since the performance of a given technology will likely differ under real-use conditions. The best way to assess real-world impacts of a stove intervention or program is through field studies, see ISO 19869:2019, as well as other existing methods.
+
+In addition to the limitations arising from differences from real-world performance, laboratory test metrics (efficiency, emissions, safety, and durability) do not inform other factors that are critical to the impacts a product, program, or intervention may achieve. These factors include, but are not limited to, geographic/cultural suitability, price-affordability, acceptability to the target user group, and other socio-economic factors.
+
+\section{References}
+\noindent\hangindent=0.3in\hangafter=1 ISO, 2018. International Standards Organization, ``Cookstoves and clean cooking solutions -- harmonized laboratory test protocols part 1: Standard test sequence for emissions and performance, safety and durability, ISO 19867-1:2018''. 2018
+
+% ==============================================================================
+% Appendices
+% ==============================================================================
+\clearpage
+\appendix
+\titleformat{\section}{\normalfont\sffamily\fontsize{16}{19}\selectfont\bfseries\color{Heading1Blue}}{Appendix \thesection\ --\ }{0pt}{}
+
+% ------------------------------------------------------------------------------
+% Appendix A (Landscape)
+% ------------------------------------------------------------------------------
+\begin{landscape}
+\section{Detailed Test Data}
+\label{app:detailed-data}
+
+% === BEGIN AUTO: APPENDIX_A_TABLES ===
+\begin{table}[H]
+\centering
+\scriptsize
+\caption{Low-power test replicate results for performance and emissions}
+\label{tab:low-power}
+\setlength{\tabcolsep}{4pt}
+\renewcommand{\arraystretch}{1.06}
+\begin{tabular}{|>{\raggedright\arraybackslash}p{2.35in}|l|>{\columncolor{TableHeaderGray}}c|c|c|c|c|c|c|}
+\hline
+\rowcolor{TableHeaderGray}
+\textbf{Metric} & \textbf{Units} & \textbf{Mean} & \textbf{SD} & \textbf{Test 1} & \textbf{Test 2} & \textbf{Test 3} & \textbf{Test 4} & \textbf{Test 5} \\ \hline
+\multicolumn{9}{|c|}{\todo{Run \texttt{import\_iso\_report.py} to populate Low Power table from \texttt{ISOReport.xlsx}}} \\ \hline
+\end{tabular}
+\end{table}
+
+\clearpage
+\begin{table}[H]
+\centering
+\scriptsize
+\caption{Medium-power test replicate results for performance and emissions}
+\label{tab:med-power}
+\setlength{\tabcolsep}{4pt}
+\renewcommand{\arraystretch}{1.06}
+\begin{tabular}{|>{\raggedright\arraybackslash}p{2.35in}|l|>{\columncolor{TableHeaderGray}}c|c|c|c|c|c|c|}
+\hline
+\rowcolor{TableHeaderGray}
+\textbf{Metric} & \textbf{Units} & \textbf{Mean} & \textbf{SD} & \textbf{Test 1} & \textbf{Test 2} & \textbf{Test 3} & \textbf{Test 4} & \textbf{Test 5} \\ \hline
+\multicolumn{9}{|c|}{\todo{Run \texttt{import\_iso\_report.py} to populate Medium Power table from \texttt{ISOReport.xlsx}}} \\ \hline
+\end{tabular}
+\end{table}
+
+\clearpage
+\begin{table}[H]
+\centering
+\scriptsize
+\caption{High-power test replicate results for performance and emissions}
+\label{tab:high-power}
+\setlength{\tabcolsep}{4pt}
+\renewcommand{\arraystretch}{1.06}
+\begin{tabular}{|>{\raggedright\arraybackslash}p{2.35in}|l|>{\columncolor{TableHeaderGray}}c|c|c|c|c|c|c|}
+\hline
+\rowcolor{TableHeaderGray}
+\textbf{Metric} & \textbf{Units} & \textbf{Mean} & \textbf{SD} & \textbf{Test 1} & \textbf{Test 2} & \textbf{Test 3} & \textbf{Test 4} & \textbf{Test 5} \\ \hline
+\multicolumn{9}{|c|}{\todo{Run \texttt{import\_iso\_report.py} to populate High Power table from \texttt{ISOReport.xlsx}}} \\ \hline
+\end{tabular}
+\end{table}
+% === END AUTO: APPENDIX_A_TABLES ===
+\end{landscape}
+
+% ------------------------------------------------------------------------------
+% Appendix B (Portrait)
+% ------------------------------------------------------------------------------
+\clearpage
+\section{Time Resolved CO and \texorpdfstring{CO\textsubscript{2}}{CO2} Data for Each Test}
+\label{app:time-resolved}
+
+% === BEGIN AUTO: APPENDIX_B_FIGURES ===
+\begin{figure}[H]
+  \centering
+  \fbox{\parbox{0.85\textwidth}{\centering\vspace{1.0in}\todo{Run \texttt{import\_iso\_report.py} to populate real-time CO and CO\textsubscript{2} plots (\texttt{*\_subtractbkg1.png})}\vspace{1.0in}}}
+  \caption{Time resolved CO and CO\textsubscript{2} concentrations in the dilution tunnel}
+  \label{fig:co-co2-1}
+\end{figure}
+% === END AUTO: APPENDIX_B_FIGURES ===
+
+\end{document}

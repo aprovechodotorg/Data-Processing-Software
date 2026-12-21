@@ -9,7 +9,8 @@ This directory provides a reusable LaTeX report template and a Python CLI import
 ## Package Contents
 
 Required files to keep together when moving this directory:
-- `report_template.tex` — standalone, compilable ISO 19867-1:2018 template with zero stove-specific hardcoded results.
+- `report_template.tex` — standalone, compilable ISO 19867-1:2018 full template (with Appendix C) and zero stove-specific hardcoded results.
+- `report_template_short.tex` — streamlined standalone, compilable template (Methods-first, concise QC summary in Results, no Appendix C, no title-page approval line) with zero stove-specific hardcoded results.
 - `import_iso_report.py` — CLI script that replaces marker blocks in `report_template.tex`, copies required figures, writes `<output_dir>/<output_name>.tex`, and optionally compiles `<output_name>.pdf`.
 - `figures/` — only these **4 static assets** are copied by `STATIC_TEMPLATE_FIGURES`:
   - `logo_aprovecho.jpg`
@@ -74,7 +75,7 @@ Keep manual engineer narrative placeholders wrapped in `\todo{...}` (defined usi
 - **Updating an existing edited report (`--update-existing`)**:
   - Looks for `<output_dir>/<output_name>.tex` (or the most recently modified `*.tex` in `<output_dir>` containing `% === BEGIN AUTO:`).
   - Preserves all manual edits outside marker blocks and manual header lines inside `AUTO: METADATA` (including commented-out macros) unless overridden by explicit CLI flags (or when `\StoveFigureBlock` still holds a `\todo{...}` placeholder or stale filename while a `fig1_stove.*` image is resolved).
-  - Always refreshes the 19 auto-populated summary/environmental macros and all present data blocks (`SUMMARY_TABLE`, `APPENDIX_A_TABLES`, `APPENDIX_B_FIGURES`, `TABLE_8_BKG_CARBON`, `TABLE_9_QC`). Omitted `AUTO` marker blocks in an edited `.tex` (e.g., if Appendix C `TABLE_8_BKG_CARBON` / `TABLE_9_QC` was removed) are skipped cleanly with an `[INFO]` notice, and existing `APPENDIX_B_FIGURES` / environmental metrics are preserved when no replicate folders are present.
+  - Always refreshes the 19 auto-populated summary/environmental macros and all present data blocks (`SUMMARY_TABLE`, `APPENDIX_A_TABLES`, `APPENDIX_B_FIGURES`, `TABLE_8_BKG_CARBON`, `TABLE_9_QC`). Omitted `AUTO` marker blocks in either a custom/short `--template` or an edited `.tex` (e.g., if Appendix C `TABLE_8_BKG_CARBON` / `TABLE_9_QC` was removed) are skipped cleanly with an `[INFO]` notice (failing only if zero `AUTO` blocks are found), and existing `APPENDIX_B_FIGURES` / environmental metrics are preserved when no replicate folders are present during `--update-existing`.
   - Falls back to creating a new report from `--template` when no existing marker-bearing `.tex` is present in `<output_dir>`.
 - **After editing `import_iso_report.py` or `report_template.tex`**, verify:
   1. Standalone `report_template.tex` compiles cleanly across 3 `pdflatex` passes (clean its `.aux/.log/.toc/.out` afterward).
