@@ -60,7 +60,7 @@ Keep manual engineer narrative placeholders wrapped in `\todo{...}` (defined usi
   - Transpose JPEG EXIF orientation into pixels (`PIL.ImageOps.exif_transpose`) when copying `--stove-image` or auto-detected `fig1_stove.*` images (handling in-place saves safely), because `pdflatex` ignores EXIF orientation tags.
   - Use `\texorpdfstring{CO\textsubscript{2}}{CO2}` in section headings to prevent `hyperref` bookmark warnings.
   - Keep `\RequirePackage{fix-cm}` before `\documentclass` and `\hypersetup{pageanchor=false}` around `titlepage`.
-- **Safe cleanup**: when `--compile` cleans LaTeX artifacts, remove **only** `<output_name>.{aux,log,toc,out}`. Never delete or glob `log.txt` (ARC LEMS writes its own `log.txt` in test folders).
+- **Safe cleanup & isolated build**: `--compile` runs all 3 `pdflatex` passes inside an isolated `tempfile.TemporaryDirectory` and atomically replaces `<output_name>.tex` and `<output_name>.pdf` in `<output_dir>`, preventing collisions with external LaTeX editors/auto-compilers and leaving zero `.aux/.log/.toc/.out` artifacts in `<output_dir>`. Never delete or glob `log.txt` (ARC LEMS writes its own `log.txt` in test folders).
 - **Default output location**: `--output-dir` defaults to `<test_dir>` so generated `<output_name>.tex`, `<output_name>.pdf`, and `figures/` sit directly inside the stove test folder.
 
 ## Dependencies & Verification
@@ -74,7 +74,7 @@ Keep manual engineer narrative placeholders wrapped in `\todo{...}` (defined usi
 - **Updating an existing edited report (`--update-existing`)**:
   - Looks for `<output_dir>/<output_name>.tex` (or the most recently modified `*.tex` in `<output_dir>` containing `% === BEGIN AUTO:`).
   - Preserves all manual edits outside marker blocks and manual header lines inside `AUTO: METADATA` (including commented-out macros) unless overridden by explicit CLI flags (or when `\StoveFigureBlock` still holds a `\todo{...}` placeholder or stale filename while a `fig1_stove.*` image is resolved).
-  - Always refreshes the 19 auto-populated summary/environmental macros and all 5 data blocks (`SUMMARY_TABLE`, `APPENDIX_A_TABLES`, `APPENDIX_B_FIGURES`, `TABLE_8_BKG_CARBON`, `TABLE_9_QC`).
+  - Always refreshes the 19 auto-populated summary/environmental macros and all present data blocks (`SUMMARY_TABLE`, `APPENDIX_A_TABLES`, `APPENDIX_B_FIGURES`, `TABLE_8_BKG_CARBON`, `TABLE_9_QC`). Omitted `AUTO` marker blocks in an edited `.tex` (e.g., if Appendix C `TABLE_8_BKG_CARBON` / `TABLE_9_QC` was removed) are skipped cleanly with an `[INFO]` notice, and existing `APPENDIX_B_FIGURES` / environmental metrics are preserved when no replicate folders are present.
   - Falls back to creating a new report from `--template` when no existing marker-bearing `.tex` is present in `<output_dir>`.
 - **After editing `import_iso_report.py` or `report_template.tex`**, verify:
   1. Standalone `report_template.tex` compiles cleanly across 3 `pdflatex` passes (clean its `.aux/.log/.toc/.out` afterward).

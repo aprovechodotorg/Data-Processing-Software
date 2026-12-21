@@ -12,10 +12,12 @@ from __future__ import annotations
 import argparse
 import csv
 import datetime as dt
+import os
 import re
 import shutil
 import subprocess
 import sys
+import tempfile
 from pathlib import Path
 from typing import Any
 
@@ -730,6 +732,31 @@ def merge_existing_metadata(
     return f"{header_text}\n\n{metrics_tex}"
 
 
+def has_marker_block(text: str, marker: str) -> bool:
+    """Return True if text contains a complete '% === BEGIN AUTO: <marker> ===' block."""
+    begin_tag = f"% === BEGIN AUTO: {marker} ==="
+    end_tag = f"% === END AUTO: {marker} ==="
+    pattern = re.compile(
+        re.escape(begin_tag) + r".*?" + re.escape(end_tag),
+        flags=re.DOTALL,
+    )
+    return pattern.search(text) is not None
+
+
+def extract_macro_values(block: str) -> dict[str, str]:
+    """Parse single-line \\newcommand{\\<Name>}{<Value>} entries from a metadata block."""
+    values: dict[str, str] = {}
+    pattern = re.compile(r"^\s*\\newcommand\{\\([A-Za-z]+)\}\{(.*)\}[ \t]*$", flags=re.MULTILINE)
+    for match in pattern.finditer(block):
+        values[match.group(1)] = match.group(2)
+    return values
+
+
+def _is_placeholder_value(val: str) -> bool:
+    s = val.strip()
+    return not s or (s.startswith("[") and s.endswith("]"))
+
+
 def replace_marker_block(text: str, marker: str, replacement: str) -> str:
     """Replace content between '% === BEGIN AUTO: <marker> ===' and '% === END AUTO: <marker> ==='."""
     begin_tag = f"% === BEGIN AUTO: {marker} ==="
@@ -742,6 +769,46 @@ def replace_marker_block(text: str, marker: str, replacement: str) -> str:
         raise ValueError(f"Template is missing marker block: {begin_tag} ... {end_tag}")
     new_block = f"{begin_tag}\n{replacement}\n{end_tag}"
     return pattern.sub(lambda _m: new_block, text, count=1)
+
+
+def atomic_write_text(dst: Path, content: str) -> None:
+    """Write UTF-8 text atomically via a temp file in dst.parent."""
+    tmp_name: str | None = None
+    try:
+        with tempfile.NamedTemporaryFile(
+            mode="w",
+            encoding="utf-8",
+            dir=dst.parent,
+            prefix=f".{dst.name}.",
+            suffix=".tmp",
+            delete=False,
+        ) as f:
+            tmp_name = f.name
+            f.write(content)
+        os.replace(tmp_name, dst)
+        tmp_name = None
+    finally:
+        if tmp_name is not None:
+            Path(tmp_name).unlink(missing_ok=True)
+
+
+def atomic_copy_file(src: Path, dst: Path) -> None:
+    """Copy a file atomically via a temp file in dst.parent."""
+    tmp_name: str | None = None
+    try:
+        with tempfile.NamedTemporaryFile(
+            dir=dst.parent,
+            prefix=f".{dst.name}.",
+            suffix=".tmp",
+            delete=False,
+        ) as f:
+            tmp_name = f.name
+        shutil.copy2(src, tmp_name)
+        os.replace(tmp_name, dst)
+        tmp_name = None
+    finally:
+        if tmp_name is not None:
+            Path(tmp_name).unlink(missing_ok=True)
 
 
 def main() -> int:
@@ -788,10 +855,28 @@ def main() -> int:
     energy_meta = parse_energy_inputs(replicates)
 
     # Resolve stove name cleanly
-    qc_stove = format_number(wb["Quality Control"].cell(2, 3).value)
+    qc_stove = format_number(wb["Quality Control"].cell(2, 3).value) if "Quality Control" in wb.sheetnames else ""
     stove_name = args.stove_name or (qc_stove.title() if qc_stove else "") or energy_meta["stove"] or test_dir.name
     author = args.author or energy_meta["tester"]
     output_name = args.output_name or f"{re.sub(r'[^A-Za-z0-9_-]+', '_', stove_name)}_report"
+
+    # Determine whether we are updating an existing report or creating a new one
+    existing_tex = find_existing_report_tex(output_dir, output_name) if args.update_existing else None
+    is_update = existing_tex is not None
+    if is_update:
+        assert existing_tex is not None
+        out_tex = existing_tex
+        output_name = existing_tex.stem
+        tex_content = existing_tex.read_text(encoding="utf-8")
+        print(f"Updating existing LaTeX report: {out_tex}")
+    else:
+        if args.update_existing:
+            print(f"No existing report .tex found in {output_dir}; creating new report from template.")
+        out_tex = output_dir / f"{output_name}.tex"
+        tex_content = template_path.read_text(encoding="utf-8")
+
+    def should_update(marker: str) -> bool:
+        return True if not is_update else has_marker_block(tex_content, marker)
 
     # Prepare figures directory inside output_dir
     fig_dir = output_dir / "figures"
@@ -838,28 +923,68 @@ def main() -> int:
         else r"\todo{Describe the \StoveName{} cookstove, cooking vessel, and configuration.}"
     )
 
-    # Parse all Excel sheets
-    summary_tex, tiers = parse_summary_table(wb["ISO Report Table"])
-    low_tex, _ = parse_power_sheet(wb["Low Power"], "Low-power test replicate results for performance and emissions", "tab:low-power")
-    med_tex, _ = parse_power_sheet(wb["Medium Power"], "Medium-power test replicate results for performance and emissions", "tab:med-power")
-    high_tex, fuel_meta = parse_power_sheet(wb["High Power"], "High-power test replicate results for performance and emissions", "tab:high-power")
-    appendix_a_tex = f"{low_tex}\n\n\\clearpage\n{med_tex}\n\n\\clearpage\n{high_tex}"
-    appendix_b_tex = build_appendix_b_figures(replicates, fig_dir)
-    table8_tex = parse_bkg_carbon_table(wb["Bkg Em and Carbon Balance"])
-    table9_tex = parse_qc_longtable(wb["Quality Control"])
+    # Parse only the Excel sheets/plots needed for present marker blocks
+    tiers = {"eff_no_char": "--", "eff_with_char": "--", "pm": "--", "co": "--"}
+    summary_tex: str | None = None
+    if (should_update("SUMMARY_TABLE") or should_update("METADATA")) and "ISO Report Table" in wb.sheetnames:
+        summary_tex, tiers = parse_summary_table(wb["ISO Report Table"])
+
+    fuel_meta: dict[str, str] = {}
+    appendix_a_tex: str | None = None
+    if should_update("APPENDIX_A_TABLES") or should_update("METADATA"):
+        power_parts: list[str] = []
+        if "Low Power" in wb.sheetnames:
+            low_tex, _ = parse_power_sheet(wb["Low Power"], "Low-power test replicate results for performance and emissions", "tab:low-power")
+            power_parts.append(low_tex)
+        if "Medium Power" in wb.sheetnames:
+            med_tex, _ = parse_power_sheet(wb["Medium Power"], "Medium-power test replicate results for performance and emissions", "tab:med-power")
+            power_parts.append(med_tex)
+        if "High Power" in wb.sheetnames:
+            high_tex, fuel_meta = parse_power_sheet(wb["High Power"], "High-power test replicate results for performance and emissions", "tab:high-power")
+            power_parts.append(high_tex)
+        if should_update("APPENDIX_A_TABLES") and power_parts:
+            appendix_a_tex = "\n\n\\clearpage\n".join(power_parts)
+
+    appendix_b_tex: str | None = None
+    if should_update("APPENDIX_B_FIGURES") and (replicates or not is_update):
+        appendix_b_tex = build_appendix_b_figures(replicates, fig_dir)
+
+    table8_tex: str | None = None
+    if should_update("TABLE_8_BKG_CARBON") and "Bkg Em and Carbon Balance" in wb.sheetnames:
+        table8_tex = parse_bkg_carbon_table(wb["Bkg Em and Carbon Balance"])
+
+    table9_tex: str | None = None
+    if should_update("TABLE_9_QC") and "Quality Control" in wb.sheetnames:
+        table9_tex = parse_qc_longtable(wb["Quality Control"])
 
     num_replicates = str(len(replicates) if replicates else 5)
-    metrics_tex = build_metrics_metadata_tex(tiers, num_replicates, energy_meta, fuel_meta)
+    effective_energy_meta = dict(energy_meta)
+    existing_meta = extract_marker_block(tex_content, "METADATA") if is_update else None
+    if is_update and not replicates and existing_meta is not None:
+        existing_macros = extract_macro_values(existing_meta)
+        if "NumReplicates" in existing_macros and not _is_placeholder_value(existing_macros["NumReplicates"]):
+            num_replicates = existing_macros["NumReplicates"]
+        for macro_name, meta_key in (
+            ("TestDateRange", "date_range"),
+            ("LabTempMin", "temp_min"),
+            ("LabTempMax", "temp_max"),
+            ("LabRHMin", "rh_min"),
+            ("LabRHMax", "rh_max"),
+            ("LabPressMin", "press_min"),
+            ("LabPressMax", "press_max"),
+            ("FuelSpecies", "fuel_species"),
+            ("FuelDimensions", "fuel_dims"),
+            ("FuelMC", "fuel_mc"),
+        ):
+            prev_val = existing_macros.get(macro_name, "")
+            if not _is_placeholder_value(prev_val):
+                effective_energy_meta[meta_key] = prev_val
 
-    existing_tex = find_existing_report_tex(output_dir, output_name) if args.update_existing else None
-    if existing_tex is not None:
-        out_tex = existing_tex
-        output_name = existing_tex.stem
-        tex_content = existing_tex.read_text(encoding="utf-8")
-        print(f"Updating existing LaTeX report: {out_tex}")
-        existing_meta = extract_marker_block(tex_content, "METADATA")
+    metrics_tex = build_metrics_metadata_tex(tiers, num_replicates, effective_energy_meta, fuel_meta)
+
+    if is_update:
         if existing_meta is not None:
-            metadata_tex = merge_existing_metadata(
+            metadata_tex: str | None = merge_existing_metadata(
                 existing_meta,
                 metrics_tex,
                 args=args,
@@ -867,17 +992,13 @@ def main() -> int:
                 has_resolved_stove_image=has_resolved_stove_image,
             )
         else:
-            metadata_tex = metrics_tex
+            metadata_tex = None
     else:
-        if args.update_existing:
-            print(f"No existing report .tex found in {output_dir}; creating new report from template.")
         client = args.client if args.client is not None else "[Client Name]"
         author_role = args.author_role if args.author_role is not None else "Research and Design Engineer"
         approver = args.approver if args.approver is not None else "Sam Bentson"
         approver_role = args.approver_role if args.approver_role is not None else "Lab Manager"
         report_date = args.date if args.date is not None else dt.date.today().strftime("%m/%d/%Y")
-        out_tex = output_dir / f"{output_name}.tex"
-        tex_content = template_path.read_text(encoding="utf-8")
         metadata_tex = "\n".join([
             rf"\newcommand{{\StoveName}}{{{escape_latex(stove_name)}}}",
             rf"\newcommand{{\ClientName}}{{{escape_latex(client)}}}",
@@ -898,44 +1019,90 @@ def main() -> int:
             metrics_tex,
         ])
 
-    tex_content = replace_marker_block(tex_content, "METADATA", metadata_tex)
-    tex_content = replace_marker_block(tex_content, "SUMMARY_TABLE", summary_tex)
-    tex_content = replace_marker_block(tex_content, "APPENDIX_A_TABLES", appendix_a_tex)
-    tex_content = replace_marker_block(tex_content, "APPENDIX_B_FIGURES", appendix_b_tex)
-    tex_content = replace_marker_block(tex_content, "TABLE_8_BKG_CARBON", table8_tex)
-    tex_content = replace_marker_block(tex_content, "TABLE_9_QC", table9_tex)
+    block_replacements: tuple[tuple[str, str | None], ...] = (
+        ("METADATA", metadata_tex),
+        ("SUMMARY_TABLE", summary_tex),
+        ("APPENDIX_A_TABLES", appendix_a_tex),
+        ("APPENDIX_B_FIGURES", appendix_b_tex),
+        ("TABLE_8_BKG_CARBON", table8_tex),
+        ("TABLE_9_QC", table9_tex),
+    )
 
-    out_tex.write_text(tex_content, encoding="utf-8")
+    updated_markers: list[str] = []
+    for marker, replacement in block_replacements:
+        if not is_update:
+            tex_content = replace_marker_block(tex_content, marker, replacement or "")
+            updated_markers.append(marker)
+        else:
+            if not has_marker_block(tex_content, marker):
+                print(f"[INFO] Skipping omitted section in existing report: {marker}")
+            elif marker == "APPENDIX_B_FIGURES" and not replicates:
+                print("[INFO] No replicate folders found; keeping existing APPENDIX_B_FIGURES block.")
+            elif replacement is None:
+                print(f"[INFO] Skipping {marker}: required Excel sheet not found in {excel_path.name}.")
+            else:
+                tex_content = replace_marker_block(tex_content, marker, replacement)
+                updated_markers.append(marker)
+
+    if is_update and not updated_markers:
+        print(f"Error: No recognizable AUTO marker blocks found to update in {out_tex}", file=sys.stderr)
+        return 1
+
+    # Warn if body prose references a Tier macro whose row is absent from ISO Report Table
+    if "ISO Report Table" in wb.sheetnames:
+        body_without_meta = re.sub(
+            re.escape("% === BEGIN AUTO: METADATA ===") + r".*?" + re.escape("% === END AUTO: METADATA ==="),
+            "",
+            tex_content,
+            flags=re.DOTALL,
+        )
+        for macro_name, tier_val in (
+            ("TierEffNoChar", tiers["eff_no_char"]),
+            ("TierEffWithChar", tiers["eff_with_char"]),
+            ("TierPM", tiers["pm"]),
+            ("TierCO", tiers["co"]),
+        ):
+            if tier_val == "--" and re.search(rf"\\{macro_name}(?![A-Za-z])", body_without_meta):
+                print(
+                    f"[WARNING] \\{macro_name} is referenced in the report text, but its matching row was not "
+                    f"found in {excel_path.name} ('ISO Report Table'); value set to '--'.",
+                    file=sys.stderr,
+                )
+
+    atomic_write_text(out_tex, tex_content)
     action_label = "Updated" if existing_tex is not None else "Generated"
     print(f"{action_label} LaTeX report: {out_tex}")
 
     if args.compile:
-        for pass_num in range(1, 4):
-            proc = subprocess.run(
-                ["pdflatex", "-interaction=nonstopmode", out_tex.name],
-                cwd=output_dir,
-                capture_output=True,
-                text=True,
-            )
-            if proc.returncode != 0:
-                print(f"pdflatex pass {pass_num} failed:\n{proc.stdout[-2500:]}", file=sys.stderr)
-                return proc.returncode
-        log_file = output_dir / f"{output_name}.log"
-        if log_file.exists():
-            warnings = [
-                line for line in log_file.read_text(errors="replace").splitlines()
-                if any(k in line for k in ("Overfull", "Warning", "Error", "!"))
-            ]
-            if warnings:
-                print("LaTeX warnings/notices:")
-                for w in warnings[:20]:
-                    print(" ", w)
-            else:
-                print("pdflatex build clean: 0 warnings, 0 errors.")
-        for ext in (".aux", ".log", ".toc", ".out"):
-            tmp = output_dir / f"{output_name}{ext}"
-            if tmp.exists():
-                tmp.unlink()
+        with tempfile.TemporaryDirectory(prefix="lems_latex_build_") as tmp_build:
+            build_dir = Path(tmp_build)
+            shutil.copy2(out_tex, build_dir / out_tex.name)
+            if fig_dir.is_dir():
+                shutil.copytree(fig_dir, build_dir / "figures")
+            for pass_num in range(1, 4):
+                proc = subprocess.run(
+                    ["pdflatex", "-interaction=nonstopmode", out_tex.name],
+                    cwd=build_dir,
+                    capture_output=True,
+                    text=True,
+                )
+                if proc.returncode != 0:
+                    print(f"pdflatex pass {pass_num} failed:\n{proc.stdout[-2500:]}", file=sys.stderr)
+                    return proc.returncode
+            log_file = build_dir / f"{output_name}.log"
+            if log_file.exists():
+                warnings = [
+                    line for line in log_file.read_text(errors="replace").splitlines()
+                    if any(k in line for k in ("Overfull", "Warning", "Error", "!"))
+                ]
+                if warnings:
+                    print("LaTeX warnings/notices:")
+                    for w in warnings[:20]:
+                        print(" ", w)
+                else:
+                    print("pdflatex build clean: 0 warnings, 0 errors.")
+            built_pdf = build_dir / f"{output_name}.pdf"
+            atomic_copy_file(built_pdf, output_dir / f"{output_name}.pdf")
         print(f"Generated PDF report: {output_dir / f'{output_name}.pdf'}")
 
     return 0
