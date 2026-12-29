@@ -80,6 +80,24 @@ logpath="C:\\Users\\Jaden\\Documents\\Heating Stoves\\2469E ARC dev natural draf
 inputmethod = '1'
 ##########################################
 
+def _multenterbox_with_buttons(msg, title, fields, values, ok_text="Update", cancel_text="Accept"):
+    try:
+        mb = easygui.multenterbox(msg, title, fields, values, run=False)
+    except TypeError:
+        return easygui.multenterbox(msg, title, fields, values)
+    if hasattr(mb, "ui") and hasattr(mb.ui, "buttonsFrame"):
+        for widget in mb.ui.buttonsFrame.winfo_children():
+            try:
+                text = widget.cget("text")
+            except Exception:
+                continue
+            if text == "OK":
+                widget.config(text=ok_text)
+            elif text == "Cancel":
+                widget.config(text=cancel_text)
+    return mb.run()
+
+
 def PEMS_SubtractBkg(inputpath,energyinputpath,ucpath,outputpath,aveoutputpath,timespath,bkgmethodspath,logpath,
                      savefig1, savefig2, inputmethod, bkgoutputs):
     ver = '0.7'
@@ -389,6 +407,22 @@ def PEMS_SubtractBkg(inputpath,energyinputpath,ucpath,outputpath,aveoutputpath,t
 
         # Only create second figure if more than 3 variables need background subtraction
         create_second_figure = len(plotnames) > 3
+        f2 = None
+
+        def save_figures(fig1, fig2=None):
+            for ax in fig1.axes:
+                if ax.has_data():
+                    ax.relim()
+                    ax.autoscale(enable=True, axis='both')
+                    ax.autoscale_view()
+            fig1.savefig(savefig1, bbox_inches='tight')
+            if create_second_figure and fig2 is not None:
+                for ax in fig2.axes:
+                    if ax.has_data():
+                        ax.relim()
+                        ax.autoscale(enable=True, axis='both')
+                        ax.autoscale_view()
+                fig2.savefig(savefig2, bbox_inches='tight')
 
         for i, ax in enumerate(f1.axes):
             name=plotnames[i]
@@ -445,19 +479,26 @@ def PEMS_SubtractBkg(inputpath,energyinputpath,ucpath,outputpath,aveoutputpath,t
                 print('3 plots created')
             xfmt = matplotlib.dates.DateFormatter('%H:%M:%S')
             #xfmt = matplotlib.dates.DateFormatter('%Y%m%d %H:%M:%S')
-            ax.xaxis.set_major_formatter(xfmt)
-            for tick in ax.get_xticklabels():
+            f2.axes[-1].xaxis.set_major_formatter(xfmt)
+            for tick in f2.axes[-1].get_xticklabels():
                 tick.set_rotation(30)
             #plt.xlabel('time')
             #plt.legend(fontsize=10).get_frame().set_alpha(0.5)
             #plt.legend(fontsize=10).draggable()
-            box = ax.get_position()
-            ax.set_position([box.x0, box.y0, box.width * 0.85, box.height])    #squeeze it down to make room for the legend
+            box = f2.axes[-1].get_position()
+            f2.axes[-1].set_position([box.x0, box.y0, box.width * 0.85, box.height])    #squeeze it down to make room for the legend
             plt.subplots_adjust(top=.95,bottom=0.1) #squeeze it vertically to make room for the long x axis data labels
             ax4.legend(fontsize=10,loc='center left', bbox_to_anchor=(1, 0.5),)  # Put a legend to the right of ax1
 
         plt.show() #show all figures
         ###############################################################################################
+
+        update_btn = t("btn.update")
+        if update_btn == "btn.update":
+            update_btn = "Update"
+        accept_btn = t("btn.accept")
+        if accept_btn == "btn.accept":
+            accept_btn = "Accept"
 
         running = 'fun'
         while (running == 'fun'):
@@ -467,6 +508,7 @@ def PEMS_SubtractBkg(inputpath,energyinputpath,ucpath,outputpath,aveoutputpath,t
                     line = 'Plot windows were closed. Continuing with processing.'
                     print(line)
                     logs.append(line)
+                    save_figures(f1, f2)
                     running = 'not fun'
                     break
                 # Only check f2 if it was created
@@ -474,9 +516,14 @@ def PEMS_SubtractBkg(inputpath,energyinputpath,ucpath,outputpath,aveoutputpath,t
                     line = 'Plot windows were closed. Continuing with processing.'
                     print(line)
                     logs.append(line)
+                    save_figures(f1, f2)
                     running = 'not fun'
                     break
             except:
+                try:
+                    save_figures(f1, f2)
+                except Exception:
+                    pass
                 running = 'not fun'
                 break
 
@@ -485,7 +532,10 @@ def PEMS_SubtractBkg(inputpath,energyinputpath,ucpath,outputpath,aveoutputpath,t
             time_fieldNames = timenames[1:]
             time_currentVals = [timestring[name] for name in time_fieldNames]
 
-            new_time_vals = easygui.multenterbox(msg1, title1, time_fieldNames, time_currentVals)
+            new_time_vals = _multenterbox_with_buttons(
+                msg1, title1, time_fieldNames, time_currentVals,
+                ok_text=update_btn, cancel_text=accept_btn
+            )
 
             msg2 = t("msg.bkg.edit_methods")
             title2 = t("title.edit_bkg_methods")
@@ -493,13 +543,20 @@ def PEMS_SubtractBkg(inputpath,energyinputpath,ucpath,outputpath,aveoutputpath,t
             bkg_fieldNames = channels[1:]
             bkg_currentvals = [methods[name] + ',' + str(offsets[name]) for name in bkg_fieldNames]
 
-            new_bkg_vals = easygui.multenterbox(msg2, title2, bkg_fieldNames, bkg_currentvals)
+            new_bkg_vals = _multenterbox_with_buttons(
+                msg2, title2, bkg_fieldNames, bkg_currentvals,
+                ok_text=update_btn, cancel_text=accept_btn
+            )
 
-            if not new_bkg_vals:
+            accepted = not new_bkg_vals
+            times_updated = (new_time_vals is not None and new_time_vals != time_currentVals)
+
+            if accepted and not times_updated:
+                save_figures(f1, f2)
                 running = 'not fun'
                 break
 
-            if new_time_vals != time_currentVals:
+            if times_updated:
                 for n, name in enumerate(time_fieldNames):
                     timestring[name] = new_time_vals[n]
 
@@ -508,7 +565,7 @@ def PEMS_SubtractBkg(inputpath,energyinputpath,ucpath,outputpath,aveoutputpath,t
                 print(line)
                 logs.append(line)
 
-            if new_bkg_vals != bkg_currentvals:
+            if not accepted and new_bkg_vals != bkg_currentvals:
                 for n, name in enumerate(bkg_fieldNames):
                     try:
                         spot = new_bkg_vals[n].index(',')
@@ -628,7 +685,6 @@ def PEMS_SubtractBkg(inputpath,energyinputpath,ucpath,outputpath,aveoutputpath,t
                 for tick in f1.axes[-1].get_xticklabels():
                     tick.set_rotation(30)
                 ax1.legend(fontsize=10, loc='center left', bbox_to_anchor=(1, 0.5))
-                f1.savefig(savefig1, bbox_inches='tight')
                 f1.canvas.draw()
 
                 # Second figure update - only if needed
@@ -673,10 +729,13 @@ def PEMS_SubtractBkg(inputpath,energyinputpath,ucpath,outputpath,aveoutputpath,t
                     for tick in f2.axes[-1].get_xticklabels():
                         tick.set_rotation(30)
                     ax4.legend(fontsize=10, loc='center left', bbox_to_anchor=(1, 0.5))
-                    f2.savefig(savefig2, bbox_inches='tight')
                     f2.canvas.draw()
 
                 plt.show()
+                if accepted:
+                    save_figures(f1, f2)
+                    running = 'not fun'
+                    break
 
             except (ValueError, RuntimeError, AttributeError, KeyError) as e:
                 line = f'Error updating plots: {str(e)}. Attempting to reopen plots...'
@@ -694,6 +753,10 @@ def PEMS_SubtractBkg(inputpath,energyinputpath,ucpath,outputpath,aveoutputpath,t
                     line = 'Could not reopen plot windows. Continuing to final processing.'
                     print(line)
                     logs.append(line)
+                    try:
+                        save_figures(f1, f2)
+                    except Exception:
+                        pass
                     running = 'not fun'
                     break
 

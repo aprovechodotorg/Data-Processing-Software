@@ -82,6 +82,8 @@ def test_helpers():
     i18n.set_language("en", save=False)
     assert i18n.t("title.edit_phase_times") == "Edit Phase Times"
     assert i18n.t("title.edit_bkg_methods") == "Edit Background Subtraction Methods"
+    assert i18n.t("btn.update") == "Update"
+    assert i18n.t("btn.accept") == "Accept"
     assert "prepostlin" in i18n.t("msg.bkg.edit_methods")
     assert "perpoststave" not in i18n.t("msg.bkg.edit_methods")
     assert i18n.t("section.phase_times") == "Phase Times"
@@ -92,6 +94,8 @@ def test_helpers():
     i18n.set_language("fr", save=False)
     assert i18n.t("title.edit_phase_times") == "Modifier les temps de phase"
     assert i18n.t("title.edit_bkg_methods") == "Modifier les méthodes de soustraction du bruit de fond"
+    assert i18n.t("btn.update") == "Mettre à jour"
+    assert i18n.t("btn.accept") == "Accepter"
     assert "PREPOSTLIN" in i18n.t("msg.bkg.edit_methods")
     assert i18n.t("section.phase_times") == "Temps de phase"
     assert i18n.t("section.subtraction_methods") == "Méthodes de soustraction"
@@ -99,6 +103,8 @@ def test_helpers():
     i18n.set_language("es", save=False)
     assert i18n.t("title.edit_phase_times") == "Editar Tiempos de Fase"
     assert i18n.t("title.edit_bkg_methods") == "Editar Métodos de Sustracción de Fondo"
+    assert i18n.t("btn.update") == "Actualizar"
+    assert i18n.t("btn.accept") == "Aceptar"
     assert "PREPOSTLIN" in i18n.t("msg.bkg.edit_methods")
     assert i18n.t("section.phase_times") == "Tiempos de Fase"
     assert i18n.t("section.subtraction_methods") == "Métodos de Sustracción"
@@ -106,6 +112,8 @@ def test_helpers():
     i18n.set_language("pt", save=False)
     assert i18n.t("title.edit_phase_times") == "Editar Tempos de Fase"
     assert i18n.t("title.edit_bkg_methods") == "Editar Métodos de Subtração de Fundo"
+    assert i18n.t("btn.update") == "Atualizar"
+    assert i18n.t("btn.accept") == "Aceitar"
     assert "PREPOSTLIN" in i18n.t("msg.bkg.edit_methods")
     assert i18n.t("section.phase_times") == "Tempos de Fase"
     assert i18n.t("section.subtraction_methods") == "Métodos de Subtração"
