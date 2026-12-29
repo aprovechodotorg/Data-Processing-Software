@@ -358,6 +358,32 @@ The secondary mapping for CO is the percent of homes in which the cook is expose
 
 The third and fourth mappings for CO show the estimated 24 hr concentration and the cooking event concentration for 50\% of homes that use a cookstove with the given emission rate.
 
+Table~\ref{tab:tier-ranges} lists the ISO/TR 19867-3:2018 Voluntary Tiers of Performance ranges used to assign tier ratings in this report.
+
+% === BEGIN AUTO: TIER_RANGES_TABLE ===
+\begin{table}[H]
+\centering
+\footnotesize
+\caption{ISO/TR 19867-3:2018 Voluntary Tiers of Performance ranges}
+\label{tab:tier-ranges}
+\setlength{\tabcolsep}{6pt}
+\renewcommand{\arraystretch}{1.18}
+\begin{tabular}{|l|c|c|c|}
+\hline
+\rowcolor{TableHeaderGray}
+\textbf{Tier} & \textbf{Thermal Efficiency (\%)} & \textbf{PM\textsubscript{2.5} per useful energy (mg/MJ)} & \textbf{CO per useful energy (g/MJ)} \\ \hline
+\textbf{Tier 0} & < 10 & > 1030 & > 18.3 \\ \hline
+\textbf{Tier 1} & $\ge$ 10 and < 20 & > 481 and $\le$ 1030 & > 11.5 and $\le$ 18.3 \\ \hline
+\textbf{Tier 2} & $\ge$ 20 and < 30 & > 218 and $\le$ 481 & > 7.2 and $\le$ 11.5 \\ \hline
+\textbf{Tier 3} & $\ge$ 30 and < 40 & > 62 and $\le$ 218 & > 4.4 and $\le$ 7.2 \\ \hline
+\textbf{Tier 4} & $\ge$ 40 and < 50 & > 5 and $\le$ 62 & > 3.0 and $\le$ 4.4 \\ \hline
+\textbf{Tier 5} & $\ge$ 50 & $\le$ 5 & $\le$ 3.0 \\ \hline
+\end{tabular}
+\par\vspace{4pt}
+{\parbox{0.95\textwidth}{\footnotesize\itshape Note: Thermal Efficiency tier ranges apply to both with-char and without-char thermal efficiency. Combined tier ratings use the conservative 90\% CI bound (lower bound for Thermal Efficiency; upper bound for PM\textsubscript{2.5} and CO), or the combined mean when the 90\% CI is unavailable.}}
+\end{table}
+% === END AUTO: TIER_RANGES_TABLE ===
+
 \subsubsection{Statistical analysis and repeatability quality standard}
 For each metric, the report includes the confidence interval of the average (labeled conservative bound and upper bound in the tables in the Results section). The confidence interval was calculated using Student's t-distribution at a confidence level of 90\%. The ISO 19867-3:2018 Voluntary Tiers of Performance were calculated using the conservative bound of the confidence interval for each metric.
 

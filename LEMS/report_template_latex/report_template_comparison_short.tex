@@ -1,0 +1,554 @@
+\RequirePackage{fix-cm}
+\documentclass[11pt,letterpaper]{article}
+
+% ==============================================================================
+% Template Metadata & Auto-Populated Data Macros
+% ==============================================================================
+\newcommand{\todo}[1]{\textcolor{red!75!black}{\textbf{[TODO:} #1\textbf{]}}}
+
+% === BEGIN AUTO: METADATA ===
+\newcommand{\StoveNameA}{[Stove A]}
+\newcommand{\StoveNameB}{[Stove B]}
+\newcommand{\ClientName}{[Client Name]}
+\newcommand{\ReportTitle}{Laboratory Testing and Comparison of \StoveNameA{} and \StoveNameB}
+\newcommand{\ReportSubtitleOne}{In compliance with ISO 19867-1:2018}
+\newcommand{\ReportSubtitleTwo}{Including fuel use, emissions, and comparative performance}
+\newcommand{\ReportAuthor}{[Author Name]}
+\newcommand{\ReportAuthorRole}{Research and Design Engineer}
+\newcommand{\ReportDate}{[MM/DD/YYYY]}
+%\newcommand{\ReportApprover}{Sam Bentson}
+%\newcommand{\ReportApproverRole}{Lab Manager}
+
+\newcommand{\StoveCaptionA}{\todo{Describe the \StoveNameA{} cookstove, cooking vessel, and configuration.}}
+\newcommand{\StoveFigureBlockA}{%
+  \fbox{\parbox{0.9\linewidth}{\centering\vspace{0.9in}\todo{Insert photo of \StoveNameA{} (\texttt{--stove-image-a})}\vspace{0.9in}}}%
+}
+\newcommand{\StoveCaptionB}{\todo{Describe the \StoveNameB{} cookstove, cooking vessel, and configuration.}}
+\newcommand{\StoveFigureBlockB}{%
+  \fbox{\parbox{0.9\linewidth}{\centering\vspace{0.9in}\todo{Insert photo of \StoveNameB{} (\texttt{--stove-image-b})}\vspace{0.9in}}}%
+}
+
+% Auto-populated summary & environmental metrics
+\newcommand{\TierEffNoCharA}{[X]}
+\newcommand{\TierEffWithCharA}{[X]}
+\newcommand{\TierPMA}{[X]}
+\newcommand{\TierCOA}{[X]}
+\newcommand{\NumReplicatesA}{5}
+\newcommand{\PhasesTestedA}{High, Medium, and Low Power}
+\newcommand{\TestDateRangeA}{[Test Date(s)]}
+\newcommand{\LabTempMinA}{[T\_min]}
+\newcommand{\LabTempMaxA}{[T\_max]}
+\newcommand{\LabRHMinA}{[RH\_min]}
+\newcommand{\LabRHMaxA}{[RH\_max]}
+\newcommand{\LabPressMinA}{[P\_min]}
+\newcommand{\LabPressMaxA}{[P\_max]}
+\newcommand{\FuelSpeciesA}{[Fuel Species]}
+\newcommand{\FuelDimensionsA}{[Fuel Dimensions]}
+\newcommand{\FuelMCA}{[MC]}
+\newcommand{\FuelHHVA}{[HHV]}
+\newcommand{\FuelLHVA}{[LHV]}
+\newcommand{\CharLHVA}{[Char LHV]}
+\newcommand{\FuelEHVA}{[EHV]}
+
+\newcommand{\TierEffNoCharB}{[X]}
+\newcommand{\TierEffWithCharB}{[X]}
+\newcommand{\TierPMB}{[X]}
+\newcommand{\TierCOB}{[X]}
+\newcommand{\NumReplicatesB}{5}
+\newcommand{\PhasesTestedB}{High, Medium, and Low Power}
+\newcommand{\TestDateRangeB}{[Test Date(s)]}
+\newcommand{\LabTempMinB}{[T\_min]}
+\newcommand{\LabTempMaxB}{[T\_max]}
+\newcommand{\LabRHMinB}{[RH\_min]}
+\newcommand{\LabRHMaxB}{[RH\_max]}
+\newcommand{\LabPressMinB}{[P\_min]}
+\newcommand{\LabPressMaxB}{[P\_max]}
+\newcommand{\FuelSpeciesB}{[Fuel Species]}
+\newcommand{\FuelDimensionsB}{[Fuel Dimensions]}
+\newcommand{\FuelMCB}{[MC]}
+\newcommand{\FuelHHVB}{[HHV]}
+\newcommand{\FuelLHVB}{[LHV]}
+\newcommand{\CharLHVB}{[Char LHV]}
+\newcommand{\FuelEHVB}{[EHV]}
+% === END AUTO: METADATA ===
+
+% ==============================================================================
+% Packages & Typography
+% ==============================================================================
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage{textcomp}
+\usepackage{tgtermes}        % Serif body font (Cambria-like)
+\usepackage{tgheros}         % Sans-serif headings font (Calibri-like)
+\usepackage{microtype}
+\usepackage[margin=1in]{geometry}
+\usepackage[table]{xcolor}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{array}
+\usepackage{tabularx}
+\usepackage{longtable}
+\usepackage{multirow}
+\usepackage{pdflscape}
+\usepackage{titlesec}
+\usepackage{fancyhdr}
+\usepackage{caption}
+\usepackage{float}
+\usepackage[hidelinks,bookmarksnumbered]{hyperref}
+
+% ==============================================================================
+% Color Palette (Matched to Word Template Theme)
+% ==============================================================================
+\definecolor{TitleBlue}{HTML}{17365D}
+\definecolor{Heading1Blue}{HTML}{345A8A}
+\definecolor{AccentBlue}{HTML}{4F81BD}
+\definecolor{TableHeaderGray}{HTML}{D3D3D3}
+\definecolor{TableSubheaderGray}{HTML}{D9D9D9}
+\definecolor{TableGroupLavender}{HTML}{E6E6FA}
+
+% ==============================================================================
+% Section, Caption & Page Styling
+% ==============================================================================
+\setcounter{secnumdepth}{3}
+\setcounter{tocdepth}{3}
+
+\titleformat{\section}{\normalfont\sffamily\fontsize{16}{19}\selectfont\bfseries\color{Heading1Blue}}{\thesection.}{0.6em}{}
+\titleformat{\subsection}{\normalfont\sffamily\fontsize{13}{16}\selectfont\bfseries\color{AccentBlue}}{\thesubsection}{0.6em}{}
+\titleformat{\subsubsection}{\normalfont\sffamily\fontsize{11}{14}\selectfont\bfseries\color{AccentBlue}}{\thesubsubsection}{0.6em}{}
+
+\captionsetup{
+  font={small,bf},
+  labelfont={color=AccentBlue},
+  textfont={color=AccentBlue},
+  justification=raggedright,
+  singlelinecheck=false
+}
+\captionsetup[table]{position=top}
+\captionsetup[figure]{position=bottom}
+
+\pagestyle{fancy}
+\fancyhf{}
+\fancyfoot[C]{\thepage}
+\renewcommand{\headrulewidth}{0pt}
+\renewcommand{\footrulewidth}{0pt}
+
+\setlength{\parskip}{6pt}
+\setlength{\parindent}{0pt}
+
+% Individual ISO Summary Table Macros
+\newcommand{\SummaryResultsTableA}[2]{%
+  \begin{table}[H]
+  \centering
+  \footnotesize
+  \caption{#1}
+  \label{#2}
+  \setlength{\tabcolsep}{5pt}
+  \renewcommand{\arraystretch}{1.18}
+  \begin{tabular}{|>{\raggedright\arraybackslash}p{1.95in}|l|c|c|c|c|c|}
+  \hline
+% === BEGIN AUTO: SUMMARY_TABLE_A ===
+\rowcolor{TableHeaderGray}
+\multicolumn{2}{|l|}{} & \multicolumn{4}{c|}{\textbf{Test Sequence Phase}} & \\ \cline{3-6}
+\rowcolor{TableHeaderGray}
+\multicolumn{2}{|l|}{\multirow{-2}{*}{\textbf{Metric}}} & \textbf{High} & \textbf{Medium} & \textbf{Low} & \textbf{Combined} & \multirow{-2}{*}{\textbf{Tier Rating}} \\ \hline
+\multicolumn{7}{|c|}{\todo{Run \texttt{import\_comparison\_report.py} to populate \StoveNameA{} ISO summary table}} \\ \hline
+% === END AUTO: SUMMARY_TABLE_A ===
+  \end{tabular}
+  \end{table}
+}
+
+\newcommand{\SummaryResultsTableB}[2]{%
+  \begin{table}[H]
+  \centering
+  \footnotesize
+  \caption{#1}
+  \label{#2}
+  \setlength{\tabcolsep}{5pt}
+  \renewcommand{\arraystretch}{1.18}
+  \begin{tabular}{|>{\raggedright\arraybackslash}p{1.95in}|l|c|c|c|c|c|}
+  \hline
+% === BEGIN AUTO: SUMMARY_TABLE_B ===
+\rowcolor{TableHeaderGray}
+\multicolumn{2}{|l|}{} & \multicolumn{4}{c|}{\textbf{Test Sequence Phase}} & \\ \cline{3-6}
+\rowcolor{TableHeaderGray}
+\multicolumn{2}{|l|}{\multirow{-2}{*}{\textbf{Metric}}} & \textbf{High} & \textbf{Medium} & \textbf{Low} & \textbf{Combined} & \multirow{-2}{*}{\textbf{Tier Rating}} \\ \hline
+\multicolumn{7}{|c|}{\todo{Run \texttt{import\_comparison\_report.py} to populate \StoveNameB{} ISO summary table}} \\ \hline
+% === END AUTO: SUMMARY_TABLE_B ===
+  \end{tabular}
+  \end{table}
+}
+
+\begin{document}
+
+% ==============================================================================
+% Title Page
+% ==============================================================================
+\hypersetup{pageanchor=false}
+\begin{titlepage}
+\thispagestyle{empty}
+\begin{center}
+  \includegraphics[width=5.8in]{figures/logo_aprovecho.jpg}
+\end{center}
+
+\vspace{0.25in}
+
+{\noindent\sffamily\fontsize{24}{29}\selectfont\color{TitleBlue} \ReportTitle\par}
+\vspace{4pt}
+{\color{AccentBlue}\hrule height 1.5pt}
+\vspace{0.12in}
+
+{\noindent\sffamily\large\itshape\color{AccentBlue}
+\ReportSubtitleOne\\
+\ReportSubtitleTwo\par}
+
+\vspace{0.2in}
+
+Prepared by \ReportAuthor, \ReportAuthorRole, on \ReportDate\\
+%Approved by \ReportApprover, \ReportApproverRole
+
+\vspace{0.25in}
+
+\begin{center}
+  \captionsetup{hypcap=false}
+  \begin{minipage}[t]{0.47\textwidth}
+    \centering
+    \StoveFigureBlockA
+    \captionof{figure}{\StoveCaptionA}
+    \label{fig:stove-a}
+  \end{minipage}\hfill
+  \begin{minipage}[t]{0.47\textwidth}
+    \centering
+    \StoveFigureBlockB
+    \captionof{figure}{\StoveCaptionB}
+    \label{fig:stove-b}
+  \end{minipage}
+\end{center}
+
+\vfill
+\noindent\textbf{Prepared for:} \ClientName
+\end{titlepage}
+\hypersetup{pageanchor=true}
+\pagenumbering{arabic}
+
+% ==============================================================================
+% Table of Contents
+% ==============================================================================
+\tableofcontents
+\clearpage
+
+% ==============================================================================
+% Front Matter Sections
+% ==============================================================================
+\section*{List of acronyms}
+\addcontentsline{toc}{section}{List of acronyms}
+
+\begin{center}
+\small
+\setlength{\tabcolsep}{8pt}
+\renewcommand{\arraystretch}{1.18}
+\begin{tabular}{|l|l|}
+\hline
+\# & number count \\ \hline
+ARC & Aprovecho Research Center \\ \hline
+BC & Black Carbon \\ \hline
+C & degrees of temperature Celsius \\ \hline
+cal & calibration \\ \hline
+CI & Confidence Interval \\ \hline
+cm & centimeter \\ \hline
+CO & carbon monoxide \\ \hline
+CO\textsubscript{2} & carbon dioxide \\ \hline
+g & gram of mass \\ \hline
+H & hydrogen \\ \hline
+Hg & mercury \\ \hline
+hr & hour \\ \hline
+ISO & International Organization for Standardization \\ \hline
+J & joule \\ \hline
+kW & kilowatt \\ \hline
+L/min & liters per minute \\ \hline
+LEMS & Laboratory Emissions Monitoring System \\ \hline
+m/s & meters per second \\ \hline
+mg & milligram \\ \hline
+min & minute \\ \hline
+MJ & Megajoule \\ \hline
+MJd & megajoules delivered \\ \hline
+N & nitrogen \\ \hline
+NVLAP & National Voluntary Laboratory Accreditation Program (USA) \\ \hline
+O & oxygen \\ \hline
+PM\textsubscript{2.5} & Particulate Matter with aerodynamic diameter $\le$ 2.5 micrometers \\ \hline
+ppm & parts per million \\ \hline
+QC & Quality Control \\ \hline
+Rel & relative \\ \hline
+RH & Relative Humidity \\ \hline
+SD & Standard Deviation \\ \hline
+\textmu{}g & micro-gram \\ \hline
+\end{tabular}
+\end{center}
+
+\section*{Executive Summary}
+\addcontentsline{toc}{section}{Executive Summary}
+
+Two cookstove configurations---\textbf{\StoveNameA{}} and \textbf{\StoveNameB{}}---were tested and compared at the Aprovecho Laboratory using the ARC Laboratory Emissions Monitoring System (LEMS) and the ISO 19867-1:2018 Water Heating Test. \StoveNameA{} was tested across \PhasesTestedA{} (\TestDateRangeA{}, \NumReplicatesA{} replicates), and \StoveNameB{} was tested across \PhasesTestedB{} (\TestDateRangeB{}, \NumReplicatesB{} replicates). \todo{Summarize the primary difference between \StoveNameA{} and \StoveNameB{}, test fuel used, and key comparison takeaways.}
+
+The combined ISO 19867-1:2018 metrics and ISO 19867-3:2018 Voluntary Tiers of Performance are summarized side-by-side in Table~\ref{tab:exec-comparison}. \StoveNameA{} achieved Tier \TierEffNoCharA{} (thermal efficiency without char), Tier \TierEffWithCharA{} (thermal efficiency with char), Tier \TierPMA{} (PM\textsubscript{2.5}), and Tier \TierCOA{} (CO). \StoveNameB{} achieved Tier \TierEffNoCharB{} (thermal efficiency without char), Tier \TierEffWithCharB{} (thermal efficiency with char), Tier \TierPMB{} (PM\textsubscript{2.5}), and Tier \TierCOB{} (CO). Full phase-by-phase ISO tables are presented in Section~\ref{sec:individual-results}, and detailed comparative metrics and plots are presented in Section~\ref{sec:comparison}.
+
+% === BEGIN AUTO: EXEC_COMPARISON_TABLE ===
+\begin{table}[H]
+\centering
+\footnotesize
+\caption{Executive Summary comparison of ISO 19867-1:2018 combined performance metrics and ISO 19867-3:2018 Voluntary Tier ratings for \StoveNameA{} and \StoveNameB{}.}
+\label{tab:exec-comparison}
+\setlength{\tabcolsep}{4pt}
+\renewcommand{\arraystretch}{1.18}
+\begin{tabular}{|>{\raggedright\arraybackslash}p{1.9in}|l|c|c|c|c|}
+\hline
+\rowcolor{TableHeaderGray}
+\multicolumn{2}{|l|}{} & \multicolumn{2}{c|}{\textbf{\StoveNameA}} & \multicolumn{2}{c|}{\textbf{\StoveNameB}} \\ \cline{3-6}
+\rowcolor{TableHeaderGray}
+\multicolumn{2}{|l|}{\multirow{-2}{*}{\textbf{Metric}}} & \textbf{Combined} & \textbf{Tier} & \textbf{Combined} & \textbf{Tier} \\ \hline
+\multicolumn{6}{|c|}{\todo{Run \texttt{import\_comparison\_report.py} to populate Executive Summary ISO comparison table}} \\ \hline
+\end{tabular}
+\end{table}
+% === END AUTO: EXEC_COMPARISON_TABLE ===
+
+% ==============================================================================
+% Main Body
+% ==============================================================================
+\section{Methods}
+
+\subsection{Description of the cookstove systems tested}
+A cookstove system consists of the stove, cooking vessel, pot skirt, fuel, and operating procedure. The default operating procedure used for testing is the written instructions provided by the manufacturer, or operation as intended by the manufacturer. Actual performance of a cookstove used in the field may vary if the system is not operated as tested.
+
+\subsubsection{\StoveNameA}
+\todo{Describe the \StoveNameA{} stove architecture, air supply/draft mechanism, cooking vessel, pot skirt (if any), ignition sequence, and operating procedure.}
+
+\subsubsection{\StoveNameB}
+\todo{Describe the \StoveNameB{} stove architecture, what changed relative to \StoveNameA{}, cooking vessel, pot skirt (if any), ignition sequence, and operating procedure.}
+
+\subsubsection{Fuel}
+Fuel properties measured or assumed for both test series are summarized in Table~\ref{tab:fuel-properties}. Lower heating values were calculated per the ISO protocol using assumed elemental compositions (wood: research defaults; charcoal: Baldwin 1987). Effective heating values account for measured moisture content. \todo{Add fuel source, storage, and preparation details.}
+
+\begin{table}[H]
+\centering
+\footnotesize
+\caption{Fuel properties for \StoveNameA{} and \StoveNameB{} test series}
+\label{tab:fuel-properties}
+\setlength{\tabcolsep}{6pt}
+\renewcommand{\arraystretch}{1.18}
+\begin{tabular}{|>{\raggedright\arraybackslash}p{2.5in}|c|c|}
+\hline
+\rowcolor{TableHeaderGray}
+\textbf{Property} & \textbf{\StoveNameA} & \textbf{\StoveNameB} \\ \hline
+Fuel species & \FuelSpeciesA & \FuelSpeciesB \\ \hline
+Fuel dimensions & \FuelDimensionsA & \FuelDimensionsB \\ \hline
+Moisture content, wet basis (\%) & \FuelMCA & \FuelMCB \\ \hline
+Higher heating value, dry (kJ/kg) & \FuelHHVA & \FuelHHVB \\ \hline
+Wood lower heating value (kJ/kg) & \FuelLHVA & \FuelLHVB \\ \hline
+Charcoal lower heating value (kJ/kg) & \CharLHVA & \CharLHVB \\ \hline
+Effective heating value (kJ/kg) & \FuelEHVA & \FuelEHVB \\ \hline
+\end{tabular}
+\end{table}
+
+\subsection{Laboratory operational conditions}
+The environmental conditions of the laboratory were measured prior to each test:
+\begin{itemize}
+  \item \textbf{\StoveNameA:} Air temperature \LabTempMinA{} C to \LabTempMaxA{} C; RH \LabRHMinA{}\% to \LabRHMaxA{}\%; atmospheric pressure \LabPressMinA{} in Hg to \LabPressMaxA{} in Hg.
+  \item \textbf{\StoveNameB:} Air temperature \LabTempMinB{} C to \LabTempMaxB{} C; RH \LabRHMinB{}\% to \LabRHMaxB{}\%; atmospheric pressure \LabPressMinB{} in Hg to \LabPressMaxB{} in Hg.
+\end{itemize}
+Doors and windows were left closed in the lab to avoid wind. The hood face velocity was confirmed to be ISO compliant for the current hood and flow configuration.
+
+\subsection{Testing Procedure}
+
+\subsubsection{Standard ISO protocol}
+\begin{figure}[H]
+  \centering
+  \includegraphics[width=4.6in]{figures/fig2_iso_phases.png}
+  \caption{Diagram of the testing phases for a stove tested at three power levels (ISO, 2018).}
+  \label{fig:iso-phases}
+\end{figure}
+
+ISO 19867-1:2018 provides a laboratory test for cookstoves to be evaluated with performance metrics such as thermal efficiency and emissions released per unit energy delivered to the cooking pot. Each test phase is carried out for 30 minutes (plus shutdown time) at an attempted constant power level. Energy transferred to the pot is accounted for by measuring the temperature rise and evaporation of water, while emissions are measured across the full combustion cycle (startup, steady state, and shutdown).
+
+\subsubsection{Deviations from the standard ISO protocol}
+\todo{Document any deviations from ISO 19867-1:2018 for either test series (e.g., High-Power-only comparison tests, leak checks, filter thresholds, or test-specific notes).}
+
+\subsection{Emissions and Fuel Measurements}
+Emissions measurements were made with the ARC Laboratory Emissions Monitoring System (LEMS), a total capture dilution tunnel emissions sampler equipped with a gravimetric PM\textsubscript{2.5} pump and filter system (47 mm glass fiber filters weighed on a 0.01 mg resolution balance, Citizen CX265), a light-scattering PM\textsubscript{2.5} sensor, an Alphasense CO-AF sensor (calibrated 0--500 ppm), and a Vaisala GMP252 CO\textsubscript{2} sensor (calibrated 0--8000 ppm). Fuel and water masses were measured with a 1 g resolution balance and water temperature with a silicone-shielded thermocouple. The dimensions of the hood, the length of the dilution tunnel, and the location of the sample ports are in compliance with ISO 19867-1:2018.
+
+\subsection{Metrics}
+The primary performance metrics are thermal efficiency (with and without char credit) and fugitive emissions of CO and PM\textsubscript{2.5} released per unit useful energy delivered to the cooking pot. Additional reported metrics include char mass and energy productivity, fuel burning rate (dry basis), firepower, cooking power, time to boil, and emission rates.
+
+\subsection{Voluntary Tiers of Performance}
+ISO Technical Report 19867-3:2018 maps thermal efficiency, PM\textsubscript{2.5}, and CO emissions per unit useful energy delivered to Voluntary Tiers of Performance ranging from Tier 0 (no improvement over an open fire) to Tier 5 (highest performance). Tiers for PM\textsubscript{2.5} are based on modeled child acute lower respiratory infection relative risk, and CO tiers map to modeled household exposure guidelines. Table~\ref{tab:tier-ranges} lists the tier threshold ranges used to assign tier ratings in this report.
+
+% === BEGIN AUTO: TIER_RANGES_TABLE ===
+\begin{table}[H]
+\centering
+\footnotesize
+\caption{ISO/TR 19867-3:2018 Voluntary Tiers of Performance ranges}
+\label{tab:tier-ranges}
+\setlength{\tabcolsep}{6pt}
+\renewcommand{\arraystretch}{1.18}
+\begin{tabular}{|l|c|c|c|}
+\hline
+\rowcolor{TableHeaderGray}
+\textbf{Tier} & \textbf{Thermal Efficiency (\%)} & \textbf{PM\textsubscript{2.5} per useful energy (mg/MJ)} & \textbf{CO per useful energy (g/MJ)} \\ \hline
+\textbf{Tier 0} & < 10 & > 1030 & > 18.3 \\ \hline
+\textbf{Tier 1} & $\ge$ 10 and < 20 & > 481 and $\le$ 1030 & > 11.5 and $\le$ 18.3 \\ \hline
+\textbf{Tier 2} & $\ge$ 20 and < 30 & > 218 and $\le$ 481 & > 7.2 and $\le$ 11.5 \\ \hline
+\textbf{Tier 3} & $\ge$ 30 and < 40 & > 62 and $\le$ 218 & > 4.4 and $\le$ 7.2 \\ \hline
+\textbf{Tier 4} & $\ge$ 40 and < 50 & > 5 and $\le$ 62 & > 3.0 and $\le$ 4.4 \\ \hline
+\textbf{Tier 5} & $\ge$ 50 & $\le$ 5 & $\le$ 3.0 \\ \hline
+\end{tabular}
+\par\vspace{4pt}
+{\parbox{0.95\textwidth}{\footnotesize\itshape Note: Thermal Efficiency tier ranges apply to both with-char and without-char thermal efficiency. Combined tier ratings use the conservative 90\% CI bound (lower bound for Thermal Efficiency; upper bound for PM\textsubscript{2.5} and CO), or the combined mean when the 90\% CI is unavailable.}}
+\end{table}
+% === END AUTO: TIER_RANGES_TABLE ===
+
+\subsubsection{Statistical analysis and comparative uncertainty}
+For each individual stove metric, the 90\% confidence interval (CI) was calculated using Student's $t$-distribution, and ISO 19867-3:2018 Voluntary Tiers of Performance were evaluated using the conservative CI bound (lower bound for thermal efficiency; upper bound for PM\textsubscript{2.5} and CO). For pairwise stove comparisons, percent change is defined relative to \StoveNameA{} as $(\mathrm{Mean}_{B} - \mathrm{Mean}_{A}) / \mathrm{Mean}_{A} \times 100\%$, with its 90\% CI propagated from the standard errors and replicate counts ($n$) of each stove. Changes whose 90\% CI does not include 0\% are highlighted in bold.
+
+\section{Individual Stove Results}
+\label{sec:individual-results}
+
+Full phase-by-phase ISO 19867-1:2018 summary results for each tested cookstove configuration are presented below. To ensure the accuracy of the emissions data presented in this report, the following quality control activities were carried out in accordance with the ISO standard: the dilution tunnel was cleaned before testing, the CO and CO\textsubscript{2} sensors were calibrated and bias checked, the system was checked for leaks on each day of testing, and gravimetric filter weights were verified to converge across conditioning sets. Individual test replicate data are provided in Appendices~\ref{app:detailed-data-a} and~\ref{app:detailed-data-b}.
+
+\subsection{\StoveNameA{} Results}
+\SummaryResultsTableA{Summary of ISO test results for \StoveNameA}{tab:summary-a}
+
+\subsection{\StoveNameB{} Results}
+\SummaryResultsTableB{Summary of ISO test results for \StoveNameB}{tab:summary-b}
+
+\clearpage
+\section{Stove Comparison}
+\label{sec:comparison}
+
+This section directly compares \StoveNameA{} (baseline) and \StoveNameB{} across selected performance and emissions metrics.
+
+\subsection{Comparison Summary Table}
+% === BEGIN AUTO: COMPARISON_TABLE ===
+\begin{table}[H]
+\centering
+\footnotesize
+\caption{Comparison of \StoveNameA{} and \StoveNameB{}}
+\label{tab:comparison-1}
+\setlength{\tabcolsep}{4pt}
+\renewcommand{\arraystretch}{1.18}
+\begin{tabular}{|>{\raggedright\arraybackslash}p{1.9in}|c|c|c|c|c|c|c|}
+\hline
+\rowcolor{TableHeaderGray}
+\textbf{Metric} & \textbf{Units} & \textbf{\StoveNameA} & \textbf{n} & \textbf{\StoveNameB} & \textbf{n} & \textbf{\% Change} & \textbf{90\% CI} \\ \hline
+\multicolumn{8}{|c|}{\todo{Run \texttt{import\_comparison\_report.py} to populate comparison table(s) from \texttt{CustomCutTable\_L3.csv}}} \\ \hline
+\end{tabular}
+\end{table}
+% === END AUTO: COMPARISON_TABLE ===
+
+\subsection{Comparison Plots}
+% === BEGIN AUTO: COMPARISON_FIGURES ===
+\begin{figure}[H]
+  \centering
+  \fbox{\parbox{0.85\textwidth}{\centering\vspace{0.8in}\todo{Run \texttt{import\_comparison\_report.py} to populate comparison plots}\vspace{0.8in}}}
+  \caption{Comparison plots for \StoveNameA{} and \StoveNameB}
+  \label{fig:comp-1}
+\end{figure}
+% === END AUTO: COMPARISON_FIGURES ===
+
+\clearpage
+\section{Discussion}
+
+\subsection{Comparison interpretation and limitations}
+\todo{Interpret the observed performance and emissions differences between \StoveNameA{} and \StoveNameB{}, noting which differences are statistically significant at the 90\% confidence level.}
+
+Testing stove systems with repeatable laboratory methods provides a basis for comparison across configurations and designs. However, cooking in the field can differ in many ways, and laboratory test results and Tier ratings are not intended to serve as the sole basis for decisions about which technologies or fuels to promote. Field studies (e.g., ISO 19869:2019) are recommended to assess real-world impacts. Laboratory metrics also do not inform other critical factors such as cultural suitability, affordability, user acceptability, and other socio-economic considerations.
+
+\section{References}
+\noindent\hangindent=0.3in\hangafter=1 ISO, 2018. International Standards Organization, ``Cookstoves and clean cooking solutions -- harmonized laboratory test protocols part 1: Standard test sequence for emissions and performance, safety and durability, ISO 19867-1:2018''. 2018.
+
+\noindent\hangindent=0.3in\hangafter=1 ISO, 2018. International Standards Organization, ``Clean cookstoves and clean cooking solutions -- Harmonized laboratory test protocols -- Part 3: Voluntary performance targets for cookstoves based on laboratory testing, ISO/TR 19867-3:2018''. 2018.
+
+% ==============================================================================
+% Appendices
+% ==============================================================================
+\clearpage
+\appendix
+\titleformat{\section}{\normalfont\sffamily\fontsize{16}{19}\selectfont\bfseries\color{Heading1Blue}}{Appendix \thesection\ --\ }{0pt}{}
+
+% ------------------------------------------------------------------------------
+% Appendix A: Detailed Test Data for Stove A (Landscape)
+% ------------------------------------------------------------------------------
+\begin{landscape}
+\section{Detailed Test Data: \StoveNameA}
+\label{app:detailed-data-a}
+
+% === BEGIN AUTO: APPENDIX_A_TABLES_A ===
+\begin{table}[H]
+\centering
+\scriptsize
+\caption{\StoveNameA{} test replicate results}
+\label{tab:a-high-power}
+\setlength{\tabcolsep}{4pt}
+\renewcommand{\arraystretch}{1.06}
+\begin{tabular}{|>{\raggedright\arraybackslash}p{2.35in}|l|>{\columncolor{TableHeaderGray}}c|c|c|c|c|}
+\hline
+\rowcolor{TableHeaderGray}
+\textbf{Metric} & \textbf{Units} & \textbf{Mean} & \textbf{SD} & \textbf{Test 1} & \textbf{Test 2} & \textbf{Test 3} \\ \hline
+\multicolumn{7}{|c|}{\todo{Run \texttt{import\_comparison\_report.py} to populate \StoveNameA{} replicate tables}} \\ \hline
+\end{tabular}
+\end{table}
+% === END AUTO: APPENDIX_A_TABLES_A ===
+\end{landscape}
+
+% ------------------------------------------------------------------------------
+% Appendix B: Detailed Test Data for Stove B (Landscape)
+% ------------------------------------------------------------------------------
+\clearpage
+\begin{landscape}
+\section{Detailed Test Data: \StoveNameB}
+\label{app:detailed-data-b}
+
+% === BEGIN AUTO: APPENDIX_A_TABLES_B ===
+\begin{table}[H]
+\centering
+\scriptsize
+\caption{\StoveNameB{} test replicate results}
+\label{tab:b-high-power}
+\setlength{\tabcolsep}{4pt}
+\renewcommand{\arraystretch}{1.06}
+\begin{tabular}{|>{\raggedright\arraybackslash}p{2.35in}|l|>{\columncolor{TableHeaderGray}}c|c|c|c|c|}
+\hline
+\rowcolor{TableHeaderGray}
+\textbf{Metric} & \textbf{Units} & \textbf{Mean} & \textbf{SD} & \textbf{Test 1} & \textbf{Test 2} & \textbf{Test 3} \\ \hline
+\multicolumn{7}{|c|}{\todo{Run \texttt{import\_comparison\_report.py} to populate \StoveNameB{} replicate tables}} \\ \hline
+\end{tabular}
+\end{table}
+% === END AUTO: APPENDIX_A_TABLES_B ===
+\end{landscape}
+
+% ------------------------------------------------------------------------------
+% Appendix C: Time-Resolved CO and CO2 Plots (Portrait)
+% ------------------------------------------------------------------------------
+\clearpage
+\section{Time Resolved CO and \texorpdfstring{CO\textsubscript{2}}{CO2} Data for Each Test}
+\label{app:time-resolved}
+
+\subsection{\StoveNameA}
+% === BEGIN AUTO: APPENDIX_B_FIGURES_A ===
+\begin{figure}[H]
+  \centering
+  \fbox{\parbox{0.85\textwidth}{\centering\vspace{0.8in}\todo{Run \texttt{import\_comparison\_report.py} to populate \StoveNameA{} real-time CO and CO\textsubscript{2} plots}\vspace{0.8in}}}
+  \caption{\StoveNameA{} -- Time resolved CO and CO\textsubscript{2} concentrations in the dilution tunnel}
+  \label{fig:co-co2-a-1}
+\end{figure}
+% === END AUTO: APPENDIX_B_FIGURES_A ===
+
+\clearpage
+\subsection{\StoveNameB}
+% === BEGIN AUTO: APPENDIX_B_FIGURES_B ===
+\begin{figure}[H]
+  \centering
+  \fbox{\parbox{0.85\textwidth}{\centering\vspace{0.8in}\todo{Run \texttt{import\_comparison\_report.py} to populate \StoveNameB{} real-time CO and CO\textsubscript{2} plots}\vspace{0.8in}}}
+  \caption{\StoveNameB{} -- Time resolved CO and CO\textsubscript{2} concentrations in the dilution tunnel}
+  \label{fig:co-co2-b-1}
+\end{figure}
+% === END AUTO: APPENDIX_B_FIGURES_B ===
+
+\end{document}

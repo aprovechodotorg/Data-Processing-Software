@@ -36,6 +36,99 @@ FILL_TO_COLOR = {
     "E6E6FA": "TableGroupLavender",
 }
 
+DEFAULT_TIER_RANGES = (
+    ("Tier 0", "< 10", "> 1030", "> 18.3"),
+    ("Tier 1", "≥ 10 and < 20", "> 481 and ≤ 1030", "> 11.5 and ≤ 18.3"),
+    ("Tier 2", "≥ 20 and < 30", "> 218 and ≤ 481", "> 7.2 and ≤ 11.5"),
+    ("Tier 3", "≥ 30 and < 40", "> 62 and ≤ 218", "> 4.4 and ≤ 7.2"),
+    ("Tier 4", "≥ 40 and < 50", "> 5 and ≤ 62", "> 3.0 and ≤ 4.4"),
+    ("Tier 5", "≥ 50", "≤ 5", "≤ 3.0"),
+)
+
+DEFAULT_TIER_RANGES_HEADERS = (
+    "Tier",
+    "Thermal Efficiency (%)",
+    "PM2.5 per useful energy (mg/MJ)",
+    "CO per useful energy (g/MJ)",
+)
+
+DEFAULT_TIER_RANGES_NOTE = (
+    "Note: Thermal Efficiency tier ranges apply to both with-char and without-char thermal efficiency. "
+    "Combined tier ratings use the conservative 90% CI bound (lower bound for Thermal Efficiency; "
+    "upper bound for PM2.5 and CO), or the combined mean when the 90% CI is unavailable."
+)
+
+NON_PHASE_FUEL_METRICS = frozenset({
+    "fuel moisture content (wet basis)",
+    "fuel higher heating value",
+    "char higher heating value",
+    "fuel lower heating value",
+    "char lower heating value",
+    "fuel effective heating value",
+})
+
+
+def is_power_sheet_empty(ws: openpyxl.worksheet.worksheet.Worksheet) -> bool:
+    """Return True if a Low/Medium/High Power sheet has no phase-specific data (ignoring fuel properties)."""
+    for r in range(2, ws.max_row + 1):
+        metric_name = format_number(ws.cell(r, 1).value).lower()
+        if not metric_name or metric_name in NON_PHASE_FUEL_METRICS:
+            continue
+        for c in range(3, ws.max_column + 1):
+            val = format_number(ws.cell(r, c).value)
+            if val and val not in ("-", "N/A", "n/a", "nan", "NaN"):
+                return False
+    return True
+
+
+def parse_tier_ranges_table(
+    ws: openpyxl.worksheet.worksheet.Worksheet | None = None,
+    label: str = "tab:tier-ranges",
+) -> str:
+    """Build the ISO/TR 19867-3:2018 Voluntary Tiers of Performance reference table."""
+    if ws is not None:
+        headers = [
+            format_cell_tex(ws.cell(2, c).value) or format_cell_tex(DEFAULT_TIER_RANGES_HEADERS[c - 1])
+            for c in range(1, 5)
+        ]
+        rows: list[tuple[str, ...]] = []
+        for r in range(3, 9):
+            vals = tuple(format_cell_tex(ws.cell(r, c).value) for c in range(1, 5))
+            if any(vals):
+                rows.append(vals)
+        if not rows:
+            rows = [tuple(format_cell_tex(v) for v in row) for row in DEFAULT_TIER_RANGES]
+        note_raw = format_number(ws.cell(10, 1).value) if ws.max_row >= 10 else ""
+        note_tex = format_cell_tex(note_raw) if note_raw else format_cell_tex(DEFAULT_TIER_RANGES_NOTE)
+    else:
+        headers = [format_cell_tex(h) for h in DEFAULT_TIER_RANGES_HEADERS]
+        rows = [tuple(format_cell_tex(v) for v in row) for row in DEFAULT_TIER_RANGES]
+        note_tex = format_cell_tex(DEFAULT_TIER_RANGES_NOTE)
+
+    lines = [
+        r"\begin{table}[H]",
+        r"\centering",
+        r"\footnotesize",
+        r"\caption{ISO/TR 19867-3:2018 Voluntary Tiers of Performance ranges}",
+        rf"\label{{{label}}}",
+        r"\setlength{\tabcolsep}{6pt}",
+        r"\renewcommand{\arraystretch}{1.18}",
+        r"\begin{tabular}{|l|c|c|c|}",
+        r"\hline",
+        r"\rowcolor{TableHeaderGray}",
+        " & ".join(rf"\textbf{{{h}}}" for h in headers) + r" \\ \hline",
+    ]
+    for row in rows:
+        cells = [rf"\textbf{{{row[0]}}}"] + list(row[1:])
+        lines.append(" & ".join(cells) + r" \\ \hline")
+    lines.extend([
+        r"\end{tabular}",
+        r"\par\vspace{4pt}",
+        rf"{{\parbox{{0.95\textwidth}}{{\footnotesize\itshape {note_tex}}}}}",
+        r"\end{table}",
+    ])
+    return "\n".join(lines)
+
 
 def format_number(val: Any) -> str:
     """Format Excel values cleanly without scientific notation or float noise."""
@@ -340,7 +433,11 @@ def parse_dynamic_grid_rows(
     return out_rows
 
 
-def parse_bkg_carbon_table(ws: openpyxl.worksheet.worksheet.Worksheet) -> str:
+def parse_bkg_carbon_table(
+    ws: openpyxl.worksheet.worksheet.Worksheet,
+    caption: str = "Background emissions and carbon balance results for each test.",
+    label: str = "tab:bg-carbon",
+) -> str:
     """Parse 'Bkg Em and Carbon Balance' sheet into Table 8 LaTeX block."""
     ncols = ws.max_column
     extra_cols = ncols - 2
@@ -349,8 +446,8 @@ def parse_bkg_carbon_table(ws: openpyxl.worksheet.worksheet.Worksheet) -> str:
         r"\begin{table}[H]",
         r"\centering",
         r"\footnotesize",
-        r"\caption{Background emissions and carbon balance results for each test.}",
-        r"\label{tab:bg-carbon}",
+        rf"\caption{{{caption}}}",
+        rf"\label{{{label}}}",
         r"\setlength{\tabcolsep}{5pt}",
         r"\renewcommand{\arraystretch}{1.18}",
         rf"\begin{{tabular}}{{{col_spec}}}",
@@ -361,7 +458,11 @@ def parse_bkg_carbon_table(ws: openpyxl.worksheet.worksheet.Worksheet) -> str:
     return "\n".join(lines)
 
 
-def parse_qc_longtable(ws: openpyxl.worksheet.worksheet.Worksheet) -> str:
+def parse_qc_longtable(
+    ws: openpyxl.worksheet.worksheet.Worksheet,
+    caption: str = r"Quality control metrics for the PM\textsubscript{2.5} gravimetric system, the dilution tunnel, the CO and CO\textsubscript{2} gas sensors, and environmental conditions",
+    label: str = "tab:qc-metrics",
+) -> str:
     """Parse 'Quality Control' sheet into landscape longtable (Table 9)."""
     ncols = ws.max_column
     extra_cols = ncols - 2
@@ -371,10 +472,10 @@ def parse_qc_longtable(ws: openpyxl.worksheet.worksheet.Worksheet) -> str:
         r"\setlength{\tabcolsep}{4pt}",
         r"\renewcommand{\arraystretch}{1.15}",
         rf"\begin{{longtable}}{{{col_spec}}}",
-        r"\caption{Quality control metrics for the PM\textsubscript{2.5} gravimetric system, the dilution tunnel, the CO and CO\textsubscript{2} gas sensors, and environmental conditions} \label{tab:qc-metrics} \\",
+        rf"\caption{{{caption}}} \label{{{label}}} \\",
         r"\hline",
         r"\endfirsthead",
-        rf"\multicolumn{{{ncols}}}{{r}}{{\footnotesize\itshape (Table \ref{{tab:qc-metrics}} continued from previous page)}} \\ \hline",
+        rf"\multicolumn{{{ncols}}}{{r}}{{\footnotesize\itshape (Table \ref{{{label}}} continued from previous page)}} \\ \hline",
         r"\endhead",
         rf"\hline \multicolumn{{{ncols}}}{{r}}{{\footnotesize\itshape (Continued on next page)}} \\",
         r"\endfoot",
@@ -500,17 +601,27 @@ def parse_energy_inputs(replicates: list[Path]) -> dict[str, Any]:
     }
 
 
-def build_appendix_b_figures(replicates: list[Path], fig_dir: Path) -> str:
+def build_appendix_b_figures(
+    replicates: list[Path],
+    fig_dir: Path,
+    file_prefix: str = "",
+    label_prefix: str = "fig:co-co2",
+    stove_label: str = "",
+) -> str:
     """Copy *_subtractbkg1.png plots and emit Appendix B figure environments."""
     blocks: list[str] = []
+    prefix_text = f"{escape_latex(stove_label)} -- " if stove_label else ""
     for idx, rep in enumerate(replicates, 1):
         folder = rep.name
         plots = sorted(rep.glob("*subtractbkg1.png"))
-        caption = rf"Time resolved CO and CO\textsubscript{{2}} concentrations in the dilution tunnel for test replicate {idx} ({escape_latex(folder)})"
-        label = f"fig:co-co2-{idx}"
+        caption = (
+            rf"{prefix_text}Time resolved CO and CO\textsubscript{{2}} concentrations in the dilution tunnel "
+            rf"for test replicate {idx} ({escape_latex(folder)})"
+        )
+        label = f"{label_prefix}-{idx}"
 
         if plots:
-            dst_name = f"fig_rep{idx}_{folder}_subtractbkg1.png"
+            dst_name = f"{file_prefix}fig_rep{idx}_{folder}_subtractbkg1.png"
             shutil.copy2(plots[0], fig_dir / dst_name)
             blocks.append(
                 "\n".join([
@@ -524,7 +635,7 @@ def build_appendix_b_figures(replicates: list[Path], fig_dir: Path) -> str:
             )
         else:
             print(
-                f"[WARNING] Missing real-time CO/CO2 plot for Test {idx} ({folder}): "
+                f"[WARNING] Missing real-time CO/CO2 plot for {prefix_text}Test {idx} ({folder}): "
                 f"no *subtractbkg1.png found in {rep}",
                 file=sys.stderr,
             )
@@ -811,6 +922,42 @@ def atomic_copy_file(src: Path, dst: Path) -> None:
             Path(tmp_name).unlink(missing_ok=True)
 
 
+def compile_tex_isolated(out_tex: Path, fig_dir: Path, output_dir: Path) -> int:
+    """Compile out_tex with 3 pdflatex passes in an isolated temp directory and atomically copy PDF."""
+    output_name = out_tex.stem
+    with tempfile.TemporaryDirectory(prefix="lems_latex_build_") as tmp_build:
+        build_dir = Path(tmp_build)
+        shutil.copy2(out_tex, build_dir / out_tex.name)
+        if fig_dir.is_dir():
+            shutil.copytree(fig_dir, build_dir / "figures")
+        for pass_num in range(1, 4):
+            proc = subprocess.run(
+                ["pdflatex", "-interaction=nonstopmode", out_tex.name],
+                cwd=build_dir,
+                capture_output=True,
+                text=True,
+            )
+            if proc.returncode != 0:
+                print(f"pdflatex pass {pass_num} failed:\n{proc.stdout[-2500:]}", file=sys.stderr)
+                return proc.returncode
+        log_file = build_dir / f"{output_name}.log"
+        if log_file.exists():
+            warnings = [
+                line for line in log_file.read_text(errors="replace").splitlines()
+                if any(k in line for k in ("Overfull", "Warning", "Error", "!"))
+            ]
+            if warnings:
+                print("LaTeX warnings/notices:")
+                for w in warnings[:20]:
+                    print(" ", w)
+            else:
+                print("pdflatex build clean: 0 warnings, 0 errors.")
+        built_pdf = build_dir / f"{output_name}.pdf"
+        atomic_copy_file(built_pdf, output_dir / f"{output_name}.pdf")
+    print(f"Generated PDF report: {output_dir / f'{output_name}.pdf'}")
+    return 0
+
+
 def main() -> int:
     script_dir = Path(__file__).resolve().parent
     parser = argparse.ArgumentParser(
@@ -1019,8 +1166,14 @@ def main() -> int:
             metrics_tex,
         ])
 
+    tier_ranges_tex: str | None = None
+    if should_update("TIER_RANGES_TABLE"):
+        tier_ws = wb["Tier Ranges"] if "Tier Ranges" in wb.sheetnames else None
+        tier_ranges_tex = parse_tier_ranges_table(tier_ws)
+
     block_replacements: tuple[tuple[str, str | None], ...] = (
         ("METADATA", metadata_tex),
+        ("TIER_RANGES_TABLE", tier_ranges_tex),
         ("SUMMARY_TABLE", summary_tex),
         ("APPENDIX_A_TABLES", appendix_a_tex),
         ("APPENDIX_B_FIGURES", appendix_b_tex),
@@ -1071,36 +1224,7 @@ def main() -> int:
     print(f"{action_label} LaTeX report: {out_tex}")
 
     if args.compile:
-        with tempfile.TemporaryDirectory(prefix="lems_latex_build_") as tmp_build:
-            build_dir = Path(tmp_build)
-            shutil.copy2(out_tex, build_dir / out_tex.name)
-            if fig_dir.is_dir():
-                shutil.copytree(fig_dir, build_dir / "figures")
-            for pass_num in range(1, 4):
-                proc = subprocess.run(
-                    ["pdflatex", "-interaction=nonstopmode", out_tex.name],
-                    cwd=build_dir,
-                    capture_output=True,
-                    text=True,
-                )
-                if proc.returncode != 0:
-                    print(f"pdflatex pass {pass_num} failed:\n{proc.stdout[-2500:]}", file=sys.stderr)
-                    return proc.returncode
-            log_file = build_dir / f"{output_name}.log"
-            if log_file.exists():
-                warnings = [
-                    line for line in log_file.read_text(errors="replace").splitlines()
-                    if any(k in line for k in ("Overfull", "Warning", "Error", "!"))
-                ]
-                if warnings:
-                    print("LaTeX warnings/notices:")
-                    for w in warnings[:20]:
-                        print(" ", w)
-                else:
-                    print("pdflatex build clean: 0 warnings, 0 errors.")
-            built_pdf = build_dir / f"{output_name}.pdf"
-            atomic_copy_file(built_pdf, output_dir / f"{output_name}.pdf")
-        print(f"Generated PDF report: {output_dir / f'{output_name}.pdf'}")
+        return compile_tex_isolated(out_tex, fig_dir, output_dir)
 
     return 0
 

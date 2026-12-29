@@ -720,7 +720,9 @@ while var != 'exit':
             tex_files = [
                 os.path.join(latex_dir, f)
                 for f in os.listdir(latex_dir)
-                if f.lower().endswith('.tex') and os.path.isfile(os.path.join(latex_dir, f))
+                if f.lower().endswith('.tex')
+                and 'comparison' not in f.lower()
+                and os.path.isfile(os.path.join(latex_dir, f))
             ]
             default_tmpl = os.path.join(latex_dir, 'report_template.tex')
             tex_files.sort(key=lambda p: (0 if os.path.normcase(p) == os.path.normcase(default_tmpl) else 1, os.path.basename(p).lower()))

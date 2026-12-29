@@ -21,7 +21,11 @@ import easygui
 import pandas as pd
 from easygui import *
 import os
+import sys
 import csv
+import shutil
+import subprocess
+from LEMS_L2FileSelector import select_l2_files_gui
 from LEMS_FormatData_L3 import LEMS_FormatData_L3
 from LEMS_boxplots import LEMS_boxplots
 from LEMS_barcharts import LEMS_barcharts
@@ -179,45 +183,19 @@ if inputmode == "cli":
         i = i + 1
 
 else:
-    # Prompt user to enter number of test runs done
-    # message to be displayed
-    text = "Enter number of test runs"
-    # window title
-    title = "gitrdone"
-    # default text
-    d_int = 1
-    #lower bound
-    lower = 0
-    #upperbound
-    upper = 999
-    # creating an enter box
-    testnum = integerbox(text, title, d_int, lower, upper)
-    # title for the message box
-    title = "gitrdone"
-    # creating a message
-    message = "Enterted Number : " + str(testnum)
-    # creating a message box
-    msg = msgbox(message, title)
-
-
-    #Request data entry form for each test (ideally in the future this would just request the general folder and then find the entry form
-    testlen = [0] * testnum
-    #Need to fix this error handling later
-
-    #Ask for each data entry file for each test and record the file in lists
-    for x in testlen:
-        line = 'Select Data Entry Form for Test ' + str(x) + ':'
-        print(line)
-
-        inputpath = easygui.fileopenbox()
+    folder_path, selected_paths = select_l2_files_gui()
+    if not folder_path or not selected_paths:
+        print("Selection cancelled. Exiting.")
+        raise SystemExit(0)
+    list_input = list(selected_paths)
+    list_filename = []
+    list_directory = []
+    list_testname = []
+    list_logname = []
+    for inputpath in list_input:
         directory, filename = os.path.split(inputpath)
         datadirectory, testname = os.path.split(directory)
         logname = testname + '_log.txt'
-        logpath = os.path.join(directory, logname)
-        outputpath = os.path.join(directory, testname+'_FormattedData_L3.csv')
-        testnum = x
-        list_input.append(inputpath)
-        print(list_input[x])
         list_filename.append(filename)
         list_directory.append(directory)
         list_testname.append(testname)
@@ -238,7 +216,8 @@ funs = ['compare all outputs',
         'create subplots of scatter plots',
         'create custom comparison table',
         'create formatted custom comparison table',
-        'create formatted custom comparison table of pairs']
+        'create formatted custom comparison table of pairs',
+        'create/update LaTeX comparison report']
 
 donelist = [''] * len(funs)  # initialize a list that indicates which data processing steps have been done
 
@@ -496,3 +475,249 @@ while var != 'exit':
             traceback.print_exception(type(e), e, e.__traceback__)  # Print error message with line number)
             logs.append(line)
             updatedonelisterror(donelist, var)
+
+    elif var == '13': #create/update LaTeX comparison report
+        print('')
+        script_dir = os.path.dirname(os.path.abspath(__file__))
+        latex_dir = os.path.join(script_dir, 'report_template_latex')
+        comp_script = os.path.join(latex_dir, 'import_comparison_report.py')
+
+        def _pick_file_or_prompt(title, initialdir, filetypes, prompt_text):
+            if inputmode != 'cli':
+                try:
+                    import tkinter as tk
+                    from tkinter import filedialog
+                    _tk_root = tk.Tk()
+                    _tk_root.withdraw()
+                    picked = filedialog.askopenfilename(title=title, initialdir=initialdir, filetypes=filetypes) or ''
+                    _tk_root.destroy()
+                    return picked
+                except Exception:
+                    pass
+            return input(prompt_text).strip().strip('"').strip("'")
+
+        def _pick_dir_or_prompt(title, initialdir, prompt_text):
+            if inputmode != 'cli':
+                try:
+                    import tkinter as tk
+                    from tkinter import filedialog
+                    _tk_root = tk.Tk()
+                    _tk_root.withdraw()
+                    picked = filedialog.askdirectory(title=title, initialdir=initialdir) or ''
+                    _tk_root.destroy()
+                    return picked
+                except Exception:
+                    pass
+            return input(prompt_text).strip().strip('"').strip("'")
+
+        available_templates = []
+        if os.path.isdir(latex_dir):
+            tex_files = [
+                os.path.join(latex_dir, f)
+                for f in os.listdir(latex_dir)
+                if f.lower().endswith('.tex')
+                and 'comparison' in f.lower()
+                and os.path.isfile(os.path.join(latex_dir, f))
+            ]
+            default_tmpl = os.path.join(latex_dir, 'report_template_comparison.tex')
+            tex_files.sort(key=lambda p: (0 if os.path.normcase(p) == os.path.normcase(default_tmpl) else 1, os.path.basename(p).lower()))
+            available_templates = tex_files
+
+        if not os.path.isfile(comp_script) or not available_templates:
+            line = 'Comparison LaTeX report script or templates not found in ' + latex_dir
+            print(line)
+            logs.append(line)
+            updatedonelisterror(donelist, var)
+        else:
+            # Resolve Stove A (baseline) and Stove B (comparison)
+            stove_a_path = ''
+            stove_b_path = ''
+            if len(list_directory) == 2:
+                stove_a_path, stove_b_path = list_directory[0], list_directory[1]
+                print('Selected stoves:')
+                print('  A (baseline)  : ' + os.path.basename(stove_a_path) + ' (' + stove_a_path + ')')
+                print('  B (comparison): ' + os.path.basename(stove_b_path) + ' (' + stove_b_path + ')')
+                swap = input('Swap Stove A and Stove B? (y/n) [n]: ').strip().lower()
+                if swap in ('y', 'yes'):
+                    stove_a_path, stove_b_path = stove_b_path, stove_a_path
+            elif len(list_directory) > 2:
+                print('Available stove folders:')
+                for idx, d in enumerate(list_directory, 1):
+                    print(f'  {idx} : {os.path.basename(d)} ({d})')
+                idx_a = input('Select Stove A (baseline) number [1]: ').strip() or '1'
+                idx_b = input('Select Stove B (comparison) number [2]: ').strip() or '2'
+                if idx_a.isdigit() and idx_b.isdigit() and 1 <= int(idx_a) <= len(list_directory) and 1 <= int(idx_b) <= len(list_directory):
+                    stove_a_path = list_directory[int(idx_a) - 1]
+                    stove_b_path = list_directory[int(idx_b) - 1]
+            else:
+                stove_a_path = _pick_dir_or_prompt('Select Stove A folder', folder_path, 'Enter Stove A folder or ISOReport.xlsx path: ')
+                stove_b_path = _pick_dir_or_prompt('Select Stove B folder', folder_path, 'Enter Stove B folder or ISOReport.xlsx path: ')
+
+            def _ensure_iso_report(stove_path, label):
+                if not stove_path:
+                    return ''
+                if os.path.isfile(stove_path):
+                    return stove_path
+                cand = os.path.join(stove_path, 'ISOReport.xlsx')
+                if os.path.isfile(cand):
+                    return stove_path
+                print(f'ISOReport.xlsx not found in {stove_path}.')
+                picked = _pick_file_or_prompt(
+                    f'Select ISOReport.xlsx for {label}',
+                    stove_path if os.path.isdir(stove_path) else folder_path,
+                    [('Excel files', '*.xlsx'), ('All files', '*.*')],
+                    f'Enter path to ISOReport.xlsx for {label}: ',
+                )
+                return picked
+
+            stove_a_path = _ensure_iso_report(stove_a_path, 'Stove A')
+            stove_b_path = _ensure_iso_report(stove_b_path, 'Stove B')
+
+            if not stove_a_path or not stove_b_path:
+                line = 'Cancelled: both Stove A and Stove B ISOReport.xlsx files are required.'
+                print(line)
+                logs.append(line)
+                updatedonelisterror(donelist, var)
+            else:
+                existing_tex_candidates = []
+                if os.path.isdir(folder_path):
+                    for entry in os.listdir(folder_path):
+                        if not entry.lower().endswith('.tex'):
+                            continue
+                        candidate = os.path.join(folder_path, entry)
+                        if os.path.isfile(candidate):
+                            try:
+                                with open(candidate, 'r', encoding='utf-8', errors='replace') as tf:
+                                    txt = tf.read()
+                                    if '% === BEGIN AUTO: EXEC_COMPARISON_TABLE ===' in txt or '% === BEGIN AUTO: COMPARISON_TABLE ===' in txt:
+                                        existing_tex_candidates.append(candidate)
+                            except OSError:
+                                pass
+                existing_tex = max(existing_tex_candidates, key=lambda p: os.path.getmtime(p)) if existing_tex_candidates else None
+
+                use_existing = False
+                if existing_tex is not None:
+                    print('Existing comparison LaTeX report found: ' + os.path.basename(existing_tex))
+                    ans = input('Update existing report keeping manual edits? (y/n) [y]: ').strip().lower()
+                    use_existing = ans in ('', 'y', 'yes')
+
+                selected_template = available_templates[0]
+                template_error = False
+                client = ''
+                img_a = ''
+                img_b = ''
+                tables_dir = ''
+                plots_dir = ''
+                plots_per_row = '2'
+
+                if not use_existing:
+                    print('Available comparison LaTeX templates:')
+                    for idx, tmpl_path in enumerate(available_templates, 1):
+                        suffix = ' (default)' if idx == 1 else ''
+                        print(f'  {idx} : {os.path.basename(tmpl_path)}{suffix}')
+                    print('  c : choose a custom .tex template file')
+                    tmpl_choice = input('Select template [1]: ').strip()
+                    if tmpl_choice == '':
+                        selected_template = available_templates[0]
+                    elif tmpl_choice.lower() == 'c':
+                        custom_path = _pick_file_or_prompt(
+                            'Select LaTeX comparison template (.tex)',
+                            latex_dir,
+                            [('LaTeX files', '*.tex'), ('All files', '*.*')],
+                            'Enter path to custom .tex template: ',
+                        )
+                        if custom_path and os.path.isfile(custom_path):
+                            selected_template = custom_path
+                        else:
+                            print('Custom LaTeX template not selected or not found.')
+                            updatedonelisterror(donelist, var)
+                            template_error = True
+                    elif tmpl_choice.isdigit() and 1 <= int(tmpl_choice) <= len(available_templates):
+                        selected_template = available_templates[int(tmpl_choice) - 1]
+                    else:
+                        print('Invalid selection; defaulting to ' + os.path.basename(selected_template))
+
+                if not template_error:
+                    if not use_existing:
+                        client = input('Enter client name (press Enter to leave default): ').strip()
+                        pick_imgs = input('Select Stove A / B cover photos now? (y/n) [n]: ').strip().lower()
+                        if pick_imgs in ('y', 'yes'):
+                            img_a = _pick_file_or_prompt(
+                                'Select Stove A photo',
+                                os.path.dirname(stove_a_path) if os.path.isfile(stove_a_path) else stove_a_path,
+                                [('Images', '*.jpg *.jpeg *.png'), ('All files', '*.*')],
+                                'Enter path to Stove A image (Enter to skip): ',
+                            )
+                            img_b = _pick_file_or_prompt(
+                                'Select Stove B photo',
+                                os.path.dirname(stove_b_path) if os.path.isfile(stove_b_path) else stove_b_path,
+                                [('Images', '*.jpg *.jpeg *.png'), ('All files', '*.*')],
+                                'Enter path to Stove B image (Enter to skip): ',
+                            )
+
+                    default_tables_dir = os.path.join(folder_path, 'comparison tables')
+                    tables_prompt = f'Comparison tables folder [{default_tables_dir if os.path.isdir(default_tables_dir) else "auto-detect"}]: '
+                    tables_ans = input(tables_prompt).strip().strip('"').strip("'")
+                    if tables_ans:
+                        tables_dir = tables_ans
+
+                    default_plots_dir = os.path.join(folder_path, 'comparison plots')
+                    plots_prompt = f'Comparison plots folder [{default_plots_dir if os.path.isdir(default_plots_dir) else "auto-detect"}]: '
+                    plots_ans = input(plots_prompt).strip().strip('"').strip("'")
+                    if plots_ans:
+                        plots_dir = plots_ans
+
+                    ppr_ans = input('Comparison plots per row (1 or 2) [2]: ').strip()
+                    if ppr_ans in ('1', '2'):
+                        plots_per_row = ppr_ans
+
+                    has_pdflatex = shutil.which('pdflatex') is not None
+                    compile_pdf = False
+                    if has_pdflatex:
+                        compile_ans = input('Compile LaTeX report to PDF with pdflatex? (y/n) [y]: ').strip().lower()
+                        compile_pdf = compile_ans in ('', 'y', 'yes')
+                    else:
+                        print('pdflatex not found on PATH; generating .tex file only.')
+
+                    cmd = [
+                        sys.executable,
+                        comp_script,
+                        folder_path,
+                        '--stove-a', stove_a_path,
+                        '--stove-b', stove_b_path,
+                        '--template', selected_template,
+                        '--plots-per-row', plots_per_row,
+                    ]
+                    if use_existing:
+                        cmd.append('--update-existing')
+                    elif client:
+                        cmd.extend(['--client', client])
+                    if img_a:
+                        cmd.extend(['--stove-image-a', img_a])
+                    if img_b:
+                        cmd.extend(['--stove-image-b', img_b])
+                    if tables_dir:
+                        cmd.extend(['--tables-dir', tables_dir])
+                    if plots_dir:
+                        cmd.extend(['--plots-dir', plots_dir])
+                    if compile_pdf:
+                        cmd.append('--compile')
+
+                    try:
+                        proc = subprocess.run(cmd)
+                        if proc.returncode == 0:
+                            updatedonelist(donelist, var)
+                            line = '\nstep ' + var + ': ' + funs[int(var) - 1] + ' done, back to main menu'
+                            print(line)
+                            logs.append(line)
+                        else:
+                            line = 'Error: Comparison LaTeX report script exited with code ' + str(proc.returncode)
+                            print(line)
+                            logs.append(line)
+                            updatedonelisterror(donelist, var)
+                    except Exception as e:
+                        line = 'Error: ' + str(e)
+                        print(line)
+                        traceback.print_exception(type(e), e, e.__traceback__)
+                        logs.append(line)
+                        updatedonelisterror(donelist, var)

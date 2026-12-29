@@ -11,7 +11,10 @@ This directory provides a reusable LaTeX report template and a Python CLI import
 Required files to keep together when moving this directory:
 - `report_template.tex` — standalone, compilable ISO 19867-1:2018 full template (with Appendix C) and zero stove-specific hardcoded results.
 - `report_template_short.tex` — streamlined standalone, compilable template (Methods-first, concise QC summary in Results, no Appendix C, no title-page approval line) with zero stove-specific hardcoded results.
+- `report_template_comparison.tex` — standalone, compilable two-stove comparison template (side-by-side cover photos, Executive Summary ISO Combined & Tier comparison table, Tier Ranges reference table, Section 3 comparison table(s) & 2-up plots, Appendices A–D for both stoves).
+- `report_template_comparison_short.tex` — streamlined two-stove comparison template omitting Appendix D QC & Carbon Balance tables and title-page approval line.
 - `import_iso_report.py` — CLI script that replaces marker blocks in `report_template.tex`, copies required figures, writes `<output_dir>/<output_name>.tex`, and optionally compiles `<output_name>.pdf`.
+- `import_comparison_report.py` — CLI script for two-stove comparison reports (`LEMSDataCruncher_L3.py` Step 13), reusing parsers/helpers from `import_iso_report.py`.
 - `figures/` — only these **4 static assets** are copied by `STATIC_TEMPLATE_FIGURES`:
   - `logo_aprovecho.jpg`
   - `fig2_iso_phases.png`
@@ -35,6 +38,21 @@ Required files to keep together when moving this directory:
    Background emissions and carbon balance table (Table 8).
 6. `% === BEGIN AUTO: TABLE_9_QC ===` ... `% === END AUTO: TABLE_9_QC ===`
    Quality control metrics landscape `longtable` (Table 9).
+7. `% === BEGIN AUTO: TIER_RANGES_TABLE ===` ... `% === END AUTO: TIER_RANGES_TABLE ===`
+   ISO/TR 19867-3:2018 Voluntary Tiers of Performance ranges reference table (included in all 4 templates). Populated from the `Tier Ranges` sheet in `ISOReport.xlsx` when present, with a built-in fallback for older workbooks.
+
+### Comparison Template Marker Contract
+
+`import_comparison_report.py` updates `report_template_comparison.tex` / `report_template_comparison_short.tex` using these markers (using ASCII-only `A`/`B` suffixes for TeX macros):
+- `METADATA` (`\StoveNameA/B`, `\StoveCaptionA/B`, `\StoveFigureBlockA/B`, and auto-populated `A`/`B` summary, phase-coverage, environmental, and fuel macros)
+- `EXEC_COMPARISON_TABLE` (Executive Summary ISO Combined & Tier comparison with automatic phase-scope header/caption)
+- `TIER_RANGES_TABLE` (ISO/TR 19867-3:2018 reference table)
+- `SUMMARY_TABLE_A`, `SUMMARY_TABLE_B` (full phase-by-phase ISO summary tables for each stove)
+- `COMPARISON_TABLE` (auto-discovered from `--comparison-table` / `--tables-dir` -> `<l3_dir>/comparison tables/*.{csv,xlsx}` -> `CustomCutTable_L3.{csv,xlsx}` -> `FormattedCustomCutTable_L3.xlsx`; adds per-stove `n` and bolds statistically significant changes where the 90% CI excludes 0%)
+- `COMPARISON_FIGURES` (auto-discovered from `--plots-dir` -> `<l3_dir>/comparison plots/` -> `L3*.png` in `<l3_dir>`; defaults to 2-up side-by-side layout via `--plots-per-row 2`)
+- `APPENDIX_A_TABLES_A`, `APPENDIX_A_TABLES_B` (replicate tables; skips completely empty power sheets by default unless `--include-empty-phases` is passed)
+- `APPENDIX_B_FIGURES_A`, `APPENDIX_B_FIGURES_B` (real-time CO/CO2 plots copied with `a_`/`b_` filename prefixes)
+- `TABLE_8_BKG_CARBON_A`, `TABLE_8_BKG_CARBON_B`, `TABLE_9_QC_A`, `TABLE_9_QC_B` (full comparison template only)
 
 Keep manual engineer narrative placeholders wrapped in `\todo{...}` (defined using `\textbf{[TODO:} #1\textbf{]}` so `\texttt{...}` inside `#1` avoids missing bold-tt font warnings). Keep `report_template.tex` compilable standalone with default placeholder values.
 
