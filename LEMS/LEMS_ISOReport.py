@@ -175,8 +175,11 @@ def LEMS_ISOReport(data_values, units, outputpath, logpath):
                     if label == "Mean":  # Mean
                         if key in data_values and "average" in data_values[key]:
                             value = data_values[key]["average"]
-                            ws[f'{col}{curr_row}'] = round(value, 1) if not isinstance(value, str) and not math.isnan(
-                                value) else "-"
+                            if not isinstance(value, str) and not math.isnan(value):
+                                ws[f'{col}{curr_row}'] = round(value, 1)
+                                ws[f'{col}{curr_row}'].number_format = '0.0'
+                            else:
+                                ws[f'{col}{curr_row}'] = "-"
                         else:
                             ws[f'{col}{curr_row}'] = "-"
 
@@ -184,8 +187,11 @@ def LEMS_ISOReport(data_values, units, outputpath, logpath):
                     elif label == "SD":  # SD
                         if key in data_values and "stdev" in data_values[key]:
                             value = data_values[key]["stdev"]
-                            ws[f'{col}{curr_row}'] = round(value, 1) if not isinstance(value, str) and not math.isnan(
-                                value) else "-"
+                            if not isinstance(value, str) and not math.isnan(value):
+                                ws[f'{col}{curr_row}'] = round(value, 1)
+                                ws[f'{col}{curr_row}'].number_format = '0.0'
+                            else:
+                                ws[f'{col}{curr_row}'] = "-"
                         else:
                             ws[f'{col}{curr_row}'] = "-"
 
@@ -226,8 +232,11 @@ def LEMS_ISOReport(data_values, units, outputpath, logpath):
                     if label == "Mean":  # Mean
                         if key in data_values and "average" in data_values[key]:
                             value = data_values[key]["average"]
-                            ws[f'{col}{curr_row}'] = round(value, 1) if not isinstance(value, str) and not math.isnan(
-                                value) else "-"
+                            if not isinstance(value, str) and not math.isnan(value):
+                                ws[f'{col}{curr_row}'] = round(value, 1)
+                                ws[f'{col}{curr_row}'].number_format = '0.0'
+                            else:
+                                ws[f'{col}{curr_row}'] = "-"
                         else:
                             ws[f'{col}{curr_row}'] = "-"
 
@@ -235,8 +244,11 @@ def LEMS_ISOReport(data_values, units, outputpath, logpath):
                     elif label == "SD":  # SD
                         if key in data_values and "stdev" in data_values[key]:
                             value = data_values[key]["stdev"]
-                            ws[f'{col}{curr_row}'] = round(value, 1) if not isinstance(value, str) and not math.isnan(
-                                value) else "-"
+                            if not isinstance(value, str) and not math.isnan(value):
+                                ws[f'{col}{curr_row}'] = round(value, 1)
+                                ws[f'{col}{curr_row}'].number_format = '0.0'
+                            else:
+                                ws[f'{col}{curr_row}'] = "-"
                         else:
                             ws[f'{col}{curr_row}'] = "-"
 
@@ -398,25 +410,42 @@ def LEMS_ISOReport(data_values, units, outputpath, logpath):
             cell.font = Font(bold=True)
 
         # Fill data for high power tab
+        whole_hv_keys = {
+            "fuel_higher_heating_value_1",
+            "fuel_higher_heating_value_2",
+            "fuel_net_calorific_value_1",
+            "fuel_net_calorific_value_2",
+        }
         row = 2
         for metric in metrics:
             # Set metric name and unit
             ws[f'A{row}'] = metric["name"]
             ws[f'B{row}'] = metric["unit"]
+            use_1dp_fmt = metric["key"] not in whole_hv_keys
 
             # Get data if available
             if metric["key"] in data_values:
                 # Mean and SD
                 if "average" in data_values[metric["key"]]:
                     value = data_values[metric["key"]]["average"]
-                    ws[f'C{row}'] = round(value, 1) if not isinstance(value, str) and not math.isnan(value) else "-"
+                    if not isinstance(value, str) and not math.isnan(value):
+                        ws[f'C{row}'] = round(value, 1)
+                        if use_1dp_fmt:
+                            ws[f'C{row}'].number_format = '0.0'
+                    else:
+                        ws[f'C{row}'] = "-"
                 else:
                     ws[f'C{row}'] = "-"
                 ws[f'C{row}'].fill = header_fill
 
                 if "stdev" in data_values[metric["key"]]:
                     value = data_values[metric["key"]]["stdev"]
-                    ws[f'D{row}'] = round(value, 1) if not isinstance(value, str) and not math.isnan(value) else "-"
+                    if not isinstance(value, str) and not math.isnan(value):
+                        ws[f'D{row}'] = round(value, 1)
+                        if use_1dp_fmt:
+                            ws[f'D{row}'].number_format = '0.0'
+                    else:
+                        ws[f'D{row}'] = "-"
                 else:
                     ws[f'D{row}'] = "-"
 
@@ -432,6 +461,8 @@ def LEMS_ISOReport(data_values, units, outputpath, logpath):
                             col_letter = get_column_letter(i + 5)  # E, F, G, etc.
                             if not isinstance(val, str) and not math.isnan(val):
                                 ws[f'{col_letter}{row}'] = round(val, 1)
+                                if use_1dp_fmt:
+                                    ws[f'{col_letter}{row}'].number_format = '0.0'
                             else:
                                 ws[f'{col_letter}{row}'] = "-"
             else:

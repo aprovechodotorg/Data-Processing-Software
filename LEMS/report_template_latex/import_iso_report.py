@@ -210,6 +210,37 @@ def format_cell_tex(val: Any) -> str:
     return tex
 
 
+WHOLE_HEATING_VALUE_KEYS = frozenset({
+    "fuel higher heating value",
+    "char higher heating value",
+    "fuel lower heating value",
+    "char lower heating value",
+})
+
+
+def format_fixed_1dp(val: Any) -> str:
+    """Format numeric values rounded to 1 decimal place while preserving trailing '.0'."""
+    if val is None or isinstance(val, bool):
+        return format_cell_tex(val)
+    if isinstance(val, (int, float)):
+        num = float(val)
+        if not (num != num or num in (float("inf"), float("-inf"))):
+            s = f"{round(num, 1):.1f}"
+            return "0.0" if s == "-0.0" else s
+        return format_cell_tex(val)
+    raw = str(val).strip()
+    if not raw or " " in raw:
+        return format_cell_tex(val)
+    try:
+        num = float(raw)
+        if not (num != num or num in (float("inf"), float("-inf"))):
+            s = f"{round(num, 1):.1f}"
+            return "0.0" if s == "-0.0" else s
+    except ValueError:
+        pass
+    return format_cell_tex(val)
+
+
 def get_fill_color(cell: openpyxl.cell.cell.Cell) -> str | None:
     """Map an Excel cell solid fill RGB to a LaTeX xcolor name if recognized."""
     if not cell.fill or not cell.fill.fill_type:
@@ -274,10 +305,12 @@ def parse_summary_table(ws: openpyxl.worksheet.worksheet.Worksheet) -> tuple[str
             tier_tex = format_cell_tex(ws.cell(r, 6).value) or "N/A"
             for k in range(row_span):
                 cur_r = r + k
-                stat = format_cell_tex(ws.cell(cur_r, 2).value)
-                hi = format_cell_tex(ws.cell(cur_r, 3).value)
-                med = format_cell_tex(ws.cell(cur_r, 4).value)
-                lo = format_cell_tex(ws.cell(cur_r, 5).value)
+                stat_raw = format_number(ws.cell(cur_r, 2).value)
+                stat = format_cell_tex(stat_raw)
+                fmt_fn = format_fixed_1dp if stat_raw.strip().lower() in ("mean", "sd") else format_cell_tex
+                hi = fmt_fn(ws.cell(cur_r, 3).value)
+                med = fmt_fn(ws.cell(cur_r, 4).value)
+                lo = fmt_fn(ws.cell(cur_r, 5).value)
                 m_cell = rf"\multirow{{{row_span}}}{{*}}{{\raggedright\arraybackslash {metric_tex}}}" if k == 0 else ""
                 t_cell = (
                     rf"\multicolumn{{2}}{{c|}}{{\multirow{{{row_span}}}{{*}}{{{tier_tex}}}}}"
@@ -299,11 +332,13 @@ def parse_summary_table(ws: openpyxl.worksheet.worksheet.Worksheet) -> tuple[str
 
             for k in range(row_span):
                 cur_r = r + k
-                stat = format_cell_tex(ws.cell(cur_r, 2).value)
-                hi = format_cell_tex(ws.cell(cur_r, 3).value)
-                med = format_cell_tex(ws.cell(cur_r, 4).value)
-                lo = format_cell_tex(ws.cell(cur_r, 5).value)
-                comb = format_cell_tex(ws.cell(cur_r, 6).value)
+                stat_raw = format_number(ws.cell(cur_r, 2).value)
+                stat = format_cell_tex(stat_raw)
+                fmt_fn = format_fixed_1dp if stat_raw.strip().lower() in ("mean", "sd") else format_cell_tex
+                hi = fmt_fn(ws.cell(cur_r, 3).value)
+                med = fmt_fn(ws.cell(cur_r, 4).value)
+                lo = fmt_fn(ws.cell(cur_r, 5).value)
+                comb = fmt_fn(ws.cell(cur_r, 6).value)
                 m_cell = rf"\multirow{{{row_span}}}{{*}}{{\raggedright\arraybackslash {metric_tex}}}" if k == 0 else ""
                 t_cell = rf"\multirow{{{row_span}}}{{*}}{{{tier_tex}}}" if k == 0 else ""
                 lines.append(rf"{m_cell} & {stat} & {hi} & {med} & {lo} & {comb} & {t_cell} \\")
@@ -342,12 +377,16 @@ def parse_power_sheet(
 
     extracted: dict[str, str] = {}
     for r in range(2, ws.max_row + 1):
-        vals = [format_cell_tex(ws.cell(r, c).value) for c in range(1, ncols + 1)]
+        metric_key = format_number(ws.cell(r, 1).value).lower()
+        val_fmt = format_cell_tex if metric_key in WHOLE_HEATING_VALUE_KEYS else format_fixed_1dp
+        vals = [
+            format_cell_tex(ws.cell(r, c).value) if c <= 2 else val_fmt(ws.cell(r, c).value)
+            for c in range(1, ncols + 1)
+        ]
         if not any(vals):
             continue
         lines.append(" & ".join(vals) + r" \\ \hline")
 
-        metric_key = format_number(ws.cell(r, 1).value).lower()
         mean_val = format_cell_tex(ws.cell(r, 3).value)
         if metric_key == "fuel moisture content (wet basis)":
             extracted["fuel_mc"] = mean_val

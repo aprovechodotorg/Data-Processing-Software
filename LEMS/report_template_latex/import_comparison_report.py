@@ -36,6 +36,7 @@ from import_iso_report import (  # noqa: E402
     extract_macro_values,
     extract_marker_block,
     format_cell_tex,
+    format_fixed_1dp,
     format_number,
     has_marker_block,
     is_power_sheet_empty,
@@ -154,12 +155,12 @@ def smart_round_str(val: Any) -> str:
         s = format_number(val)
         return s if s and s.lower() not in ("nan", "none") else "-"
     if abs(f) < 1e-12:
-        return "0"
+        return "0.0"
     if abs(f) < 10:
         out = f"{f:.2f}"
-    else:
-        out = f"{f:.1f}"
-    return "0" if out in ("-0.0", "-0.00") else out
+        return "0.00" if out == "-0.00" else out
+    out = f"{f:.1f}"
+    return "0.0" if out == "-0.0" else out
 
 
 def format_pct_str(val: float | None, signed: bool = True) -> str:
@@ -392,10 +393,60 @@ def load_stove_bundle(stove_path: Path, explicit_name: str | None = None) -> dic
     }
 
 
-def extract_iso_summary_entries(ws: openpyxl.worksheet.worksheet.Worksheet) -> list[dict[str, Any]]:
+def _compute_combined_from_power_sheets(
+    wb: openpyxl.Workbook,
+    power_sheet_metric: str,
+) -> str | None:
+    """Compute combined Mean across power phases from replicate columns."""
+    target = power_sheet_metric.strip().lower()
+    per_rep: dict[int, list[float]] = {}
+    for sheet_name in ("High Power", "Medium Power", "Low Power"):
+        if sheet_name not in wb.sheetnames:
+            continue
+        ws = wb[sheet_name]
+        if is_power_sheet_empty(ws):
+            continue
+        match_row = None
+        for r in range(2, ws.max_row + 1):
+            if format_number(ws.cell(r, 1).value).strip().lower() == target:
+                match_row = r
+                break
+        if match_row is None:
+            continue
+        for c in range(5, ws.max_column + 1):
+            val = _to_float(ws.cell(match_row, c).value)
+            if val is not None:
+                per_rep.setdefault(c, []).append(val)
+
+    rep_means = [sum(vals) / len(vals) for _, vals in sorted(per_rep.items()) if vals]
+    if not rep_means:
+        return None
+    return format_fixed_1dp(sum(rep_means) / len(rep_means))
+
+
+def _fallback_combined_from_summary_row(
+    ws: openpyxl.worksheet.worksheet.Worksheet,
+    row_idx: int,
+) -> str:
+    """Fallback combined Mean computed from High/Medium/Low columns of ISO Report Table."""
+    vals = [_to_float(ws.cell(row_idx, c).value) for c in (3, 4, 5)]
+    nums = [v for v in vals if v is not None]
+    if not nums:
+        return "-"
+    return format_fixed_1dp(sum(nums) / len(nums))
+
+
+def extract_iso_summary_entries(
+    ws: openpyxl.worksheet.worksheet.Worksheet,
+    wb: openpyxl.Workbook | None = None,
+) -> list[dict[str, Any]]:
     """Extract combined metric rows and tiers from an 'ISO Report Table' sheet."""
     merges = build_merge_map(ws)
     entries: list[dict[str, Any]] = []
+    power_metric_map = (
+        ("cooking power", "cooking power"),
+        ("fuel burning rate", "fuel burning rate (dry basis)"),
+    )
     r = 3
     while r <= ws.max_row:
         metric_raw = format_number(ws.cell(r, 1).value)
@@ -407,19 +458,35 @@ def extract_iso_summary_entries(ws: openpyxl.worksheet.worksheet.Worksheet) -> l
         if row_span < 1:
             row_span = 1
 
-        # Skip metrics where Combined & Tier columns are merged together (e.g., Cooking Power, Burn Rate)
-        if merges.get((r, 6), (1, 1))[1] == 2:
-            r += row_span
-            continue
-
+        is_merged_comb_tier = merges.get((r, 6), (1, 1))[1] == 2
         is_score = row_span == 1 and merges.get((r, 3), (1, 1))[1] == 4
-        tier_tex = format_cell_tex(ws.cell(r, 7).value) or "N/A"
-        stats: list[dict[str, str]] = []
-        for k in range(row_span):
-            cur_r = r + k
-            stat_label = format_cell_tex(ws.cell(cur_r, 2).value)
-            comb_val = "" if is_score else (format_cell_tex(ws.cell(cur_r, 6).value) or "-")
-            stats.append({"stat": stat_label, "comb": comb_val})
+        low_metric = metric_raw.lower()
+
+        if is_merged_comb_tier:
+            tier_tex = "N/A"
+            mean_val: str | None = None
+            if wb is not None:
+                for prefix, ps_name in power_metric_map:
+                    if low_metric.startswith(prefix):
+                        mean_val = _compute_combined_from_power_sheets(wb, ps_name)
+                        break
+            if mean_val is None:
+                mean_val = _fallback_combined_from_summary_row(ws, r)
+            stats = [{"stat": "Mean", "comb": mean_val}]
+        else:
+            tier_tex = format_cell_tex(ws.cell(r, 7).value) or "N/A"
+            stats = []
+            for k in range(row_span):
+                cur_r = r + k
+                stat_raw = format_number(ws.cell(cur_r, 2).value)
+                stat_label = format_cell_tex(stat_raw)
+                if is_score:
+                    comb_val = ""
+                elif stat_raw.strip().lower() in ("mean", "sd"):
+                    comb_val = format_fixed_1dp(ws.cell(cur_r, 6).value) or "-"
+                else:
+                    comb_val = format_cell_tex(ws.cell(cur_r, 6).value) or "-"
+                stats.append({"stat": stat_label, "comb": comb_val})
 
         entries.append({
             "metric_raw": metric_raw,
@@ -442,8 +509,8 @@ def build_exec_comparison_table(
     phases_b: list[str],
 ) -> str:
     """Build the Executive Summary Combined & Tier comparison table with automatic phase-scope caption."""
-    entries_a = extract_iso_summary_entries(wb_a["ISO Report Table"]) if "ISO Report Table" in wb_a.sheetnames else []
-    entries_b = extract_iso_summary_entries(wb_b["ISO Report Table"]) if "ISO Report Table" in wb_b.sheetnames else []
+    entries_a = extract_iso_summary_entries(wb_a["ISO Report Table"], wb_a) if "ISO Report Table" in wb_a.sheetnames else []
+    entries_b = extract_iso_summary_entries(wb_b["ISO Report Table"], wb_b) if "ISO Report Table" in wb_b.sheetnames else []
     map_a = {e["metric_key"]: e for e in entries_a}
     map_b = {e["metric_key"]: e for e in entries_b}
 
@@ -512,6 +579,13 @@ def build_exec_comparison_table(
 
         if ref["is_score"] and row_span == 1:
             lines.append(rf"{metric_tex} & {stat_labels[0]} &  & {tier_a} &  & {tier_b} \\ \hline")
+            continue
+
+        if row_span == 1:
+            stat = stat_labels[0]
+            val_a = stats_a.get(stat, "-")
+            val_b = stats_b.get(stat, "-")
+            lines.append(rf"{metric_tex} & {stat} & {val_a} & {tier_a} & {val_b} & {tier_b} \\ \hline")
             continue
 
         for k, stat in enumerate(stat_labels):
