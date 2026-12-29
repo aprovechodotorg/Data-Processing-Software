@@ -44,7 +44,7 @@ Required files to keep together when moving this directory:
 ### Comparison Template Marker Contract
 
 `import_comparison_report.py` updates `report_template_comparison.tex` / `report_template_comparison_short.tex` using these markers (using ASCII-only `A`/`B` suffixes for TeX macros):
-- `METADATA` (`\StoveNameA/B`, `\StoveCaptionA/B`, `\StoveFigureBlockA/B`, and auto-populated `A`/`B` summary, phase-coverage, environmental, and fuel macros)
+- `METADATA` (`\StoveNameA/B`, `\StoveCaptionA/B`, `\StoveFigureBlockA/B`, and auto-populated `A`/`B` summary, phase-coverage, environmental, and fuel macros; `--sync-l2-images {ask,yes,no}` checks whether an L2 `fig1_stove.*` differs from the existing L3 `fig1_stove_{a,b}.*` copy during reprocessing)
 - `EXEC_COMPARISON_TABLE` (Executive Summary ISO Combined & Tier comparison with automatic phase-scope header/caption)
 - `TIER_RANGES_TABLE` (ISO/TR 19867-3:2018 reference table)
 - `SUMMARY_TABLE_A`, `SUMMARY_TABLE_B` (full phase-by-phase ISO summary tables for each stove)

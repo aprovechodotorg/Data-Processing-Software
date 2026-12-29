@@ -687,6 +687,7 @@ while var != 'exit':
                         '--stove-b', stove_b_path,
                         '--template', selected_template,
                         '--plots-per-row', plots_per_row,
+                        '--sync-l2-images', 'ask',
                     ]
                     if use_existing:
                         cmd.append('--update-existing')

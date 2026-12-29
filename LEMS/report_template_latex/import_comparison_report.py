@@ -11,6 +11,7 @@ from __future__ import annotations
 import argparse
 import csv
 import datetime as dt
+import io
 import math
 import re
 import shutil
@@ -320,24 +321,22 @@ def _infer_rep_count_from_wb(wb: openpyxl.Workbook) -> int:
     return 0
 
 
-def find_stove_cover_image(
-    explicit_img: Path | None,
-    output_dir: Path,
-    stove_dir: Path,
-    slot_suffix: str,
-) -> Path | None:
-    """Resolve cover image: explicit > output_dir/figures/fig1_stove_{a|b}.* > stove_dir."""
+def find_l3_cover_image(output_dir: Path, slot_suffix: str) -> Path | None:
+    """Return existing L3 cover photo (<output_dir>/figures/fig1_stove_{a|b}.*) if present."""
     exts = (".jpeg", ".jpg", ".png")
-    if explicit_img is not None:
-        return explicit_img.resolve()
-
     out_fig_dir = output_dir / "figures"
-    if out_fig_dir.is_dir():
-        for ext in exts:
-            cand = out_fig_dir / f"fig1_stove_{slot_suffix}{ext}"
-            if cand.is_file():
-                return cand
+    if not out_fig_dir.is_dir():
+        return None
+    for ext in exts:
+        cand = out_fig_dir / f"fig1_stove_{slot_suffix}{ext}"
+        if cand.is_file():
+            return cand
+    return None
 
+
+def find_l2_cover_image(stove_dir: Path) -> Path | None:
+    """Return L2 stove cover photo (<stove_dir>/figures/fig1_stove.* or <stove_dir>/fig1_stove.*)."""
+    exts = (".jpeg", ".jpg", ".png")
     for search_dir in (stove_dir / "figures", stove_dir):
         if not search_dir.is_dir():
             continue
@@ -345,6 +344,41 @@ def find_stove_cover_image(
             if entry.is_file() and entry.stem.lower() == "fig1_stove" and entry.suffix.lower() in exts:
                 return entry
     return None
+
+
+def _render_oriented_image_bytes(src: Path) -> bytes:
+    """Return bytes matching what copy_image_auto_orient writes for src."""
+    if src.suffix.lower() in (".jpg", ".jpeg"):
+        try:
+            from PIL import Image, ImageOps
+            with Image.open(src) as im:
+                if im.getexif().get(274, 1) != 1:
+                    transposed = ImageOps.exif_transpose(im).copy()
+                    buf = io.BytesIO()
+                    transposed.save(buf, format="JPEG", quality=95)
+                    return buf.getvalue()
+        except ImportError:
+            pass
+    return src.read_bytes()
+
+
+def cover_images_differ(l2_img: Path, l3_img: Path) -> bool:
+    """Return True if the L2 cover photo differs from the existing L3 copy."""
+    if l2_img.suffix.lower() != l3_img.suffix.lower():
+        return True
+    return _render_oriented_image_bytes(l2_img) != l3_img.read_bytes()
+
+
+def find_stove_cover_image(
+    explicit_img: Path | None,
+    output_dir: Path,
+    stove_dir: Path,
+    slot_suffix: str,
+) -> Path | None:
+    """Resolve cover image: explicit > output_dir/figures/fig1_stove_{a|b}.* > stove_dir."""
+    if explicit_img is not None:
+        return explicit_img.resolve()
+    return find_l3_cover_image(output_dir, slot_suffix) or find_l2_cover_image(stove_dir)
 
 
 def load_stove_bundle(stove_path: Path, explicit_name: str | None = None) -> dict[str, Any]:
@@ -1245,6 +1279,12 @@ def main() -> int:
     parser.add_argument("--approver-role", default=None, help="Approver role")
     parser.add_argument("--date", default=None, help="Report date (MM/DD/YYYY)")
     parser.add_argument("--update-existing", action="store_true", help="Update existing comparison .tex preserving manual edits")
+    parser.add_argument(
+        "--sync-l2-images",
+        choices=("ask", "yes", "no"),
+        default="ask",
+        help="When an L2 stove cover photo differs from the existing L3 copy during reprocessing, ask interactively (default), overwrite automatically ('yes'), or keep the L3 copy ('no').",
+    )
     parser.add_argument("--compile", action="store_true", help="Compile generated .tex with pdflatex (3 passes)")
     args = parser.parse_args()
 
@@ -1305,14 +1345,59 @@ def main() -> int:
             shutil.copy2(src, fig_dir / static_name)
 
     # Resolve & copy Stove A and Stove B cover photos
+    def _remove_stale_slot_images(slot: str, keep_name: str) -> None:
+        for ext in (".jpeg", ".jpg", ".png"):
+            cand = fig_dir / f"fig1_stove_{slot}{ext}"
+            if cand.name != keep_name and cand.is_file():
+                cand.unlink(missing_ok=True)
+
     def _setup_cover_image(explicit: Path | None, bundle: dict[str, Any], slot: str, flag_name: str) -> tuple[str, bool]:
-        if explicit is not None and not explicit.resolve().is_file():
-            raise FileNotFoundError(f"Stove {slot.upper()} image not found: {explicit}")
-        img_src = find_stove_cover_image(explicit, output_dir, bundle["dir"], slot)
-        if img_src is not None:
-            dst_name = f"fig1_stove_{slot}{img_src.suffix.lower()}"
-            copy_image_auto_orient(img_src, fig_dir / dst_name)
+        if explicit is not None:
+            resolved = explicit.resolve()
+            if not resolved.is_file():
+                raise FileNotFoundError(f"Stove {slot.upper()} image not found: {explicit}")
+            dst_name = f"fig1_stove_{slot}{resolved.suffix.lower()}"
+            _remove_stale_slot_images(slot, dst_name)
+            copy_image_auto_orient(resolved, fig_dir / dst_name)
             return rf"\includegraphics[width=\linewidth,height=2.8in,keepaspectratio]{{figures/{dst_name}}}", True
+
+        l3_img = find_l3_cover_image(output_dir, slot)
+        l2_img = find_l2_cover_image(bundle["dir"])
+
+        if l3_img is not None and l2_img is not None and cover_images_differ(l2_img, l3_img):
+            if args.sync_l2_images == "yes":
+                do_update = True
+            elif args.sync_l2_images == "no":
+                do_update = False
+            elif sys.stdin.isatty():
+                print(f"Cover photo for Stove {slot.upper()} ({bundle['name']}) differs between L2 and L3:")
+                print(f"  L2: {l2_img}")
+                print(f"  L3: {l3_img}")
+                ans = input("Update L3 cover photo from L2 folder? (y/n) [y]: ").strip().lower()
+                do_update = ans in ("", "y", "yes")
+            else:
+                print(
+                    f"[INFO] L2 cover photo for Stove {slot.upper()} ({bundle['name']}) differs from L3 copy "
+                    f"({l2_img} vs {l3_img}). Re-run with --sync-l2-images yes to update."
+                )
+                do_update = False
+
+            if do_update:
+                dst_name = f"fig1_stove_{slot}{l2_img.suffix.lower()}"
+                _remove_stale_slot_images(slot, dst_name)
+                copy_image_auto_orient(l2_img, fig_dir / dst_name)
+                print(f"Updated L3 cover photo for Stove {slot.upper()} ({bundle['name']}) from {l2_img}")
+                return rf"\includegraphics[width=\linewidth,height=2.8in,keepaspectratio]{{figures/{dst_name}}}", True
+            return rf"\includegraphics[width=\linewidth,height=2.8in,keepaspectratio]{{figures/{l3_img.name}}}", True
+
+        if l3_img is not None:
+            return rf"\includegraphics[width=\linewidth,height=2.8in,keepaspectratio]{{figures/{l3_img.name}}}", True
+
+        if l2_img is not None:
+            dst_name = f"fig1_stove_{slot}{l2_img.suffix.lower()}"
+            copy_image_auto_orient(l2_img, fig_dir / dst_name)
+            return rf"\includegraphics[width=\linewidth,height=2.8in,keepaspectratio]{{figures/{dst_name}}}", True
+
         stove_tex = escape_latex(bundle["name"])
         return (
             rf"\fbox{{\parbox{{0.9\linewidth}}{{\centering\vspace{{0.9in}}\todo{{Insert photo of {stove_tex} (\texttt{{{flag_name}}})}}\vspace{{0.9in}}}}}}",
