@@ -1125,6 +1125,67 @@ def LEMS_ISOReport(data_values, units, outputpath, logpath):
 
             row_idx += 1
 
+    #########################################################################
+    # Create tier ranges tab
+    ws = wb.create_sheet(title="Tier Ranges")
+
+    # Set column widths
+    ws.column_dimensions['A'].width = 12
+    ws.column_dimensions['B'].width = 26
+    ws.column_dimensions['C'].width = 32
+    ws.column_dimensions['D'].width = 30
+
+    # Title banner (row 1)
+    ws.merge_cells('A1:D1')
+    ws['A1'] = "ISO 19867-3 Voluntary Tiers of Performance Ranges"
+    ws['A1'].fill = header_fill
+    ws['A1'].font = Font(bold=True)
+    ws['A1'].alignment = Alignment(horizontal='center', vertical='center')
+    for col_idx in range(1, 5):
+        ws.cell(row=1, column=col_idx).border = thin_border
+
+    # Column header row (row 2)
+    tier_headers = [
+        "Tier",
+        "Thermal Efficiency (%)",
+        "PM2.5 per useful energy (mg/MJ)",
+        "CO per useful energy (g/MJ)",
+    ]
+    for col_idx, header_text in enumerate(tier_headers, start=1):
+        cell = ws.cell(row=2, column=col_idx, value=header_text)
+        cell.fill = header_fill
+        cell.font = Font(bold=True)
+        cell.alignment = Alignment(horizontal='center', vertical='center', wrap_text=True)
+        cell.border = thin_border
+
+    # Data rows (rows 3-8)
+    tier_rows = [
+        ("Tier 0", "< 10", "> 1030", "> 18.3"),
+        ("Tier 1", "≥ 10 and < 20", "> 481 and ≤ 1030", "> 11.5 and ≤ 18.3"),
+        ("Tier 2", "≥ 20 and < 30", "> 218 and ≤ 481", "> 7.2 and ≤ 11.5"),
+        ("Tier 3", "≥ 30 and < 40", "> 62 and ≤ 218", "> 4.4 and ≤ 7.2"),
+        ("Tier 4", "≥ 40 and < 50", "> 5 and ≤ 62", "> 3.0 and ≤ 4.4"),
+        ("Tier 5", "≥ 50", "≤ 5", "≤ 3.0"),
+    ]
+    for row_offset, row_values in enumerate(tier_rows, start=3):
+        for col_idx, val in enumerate(row_values, start=1):
+            cell = ws.cell(row=row_offset, column=col_idx, value=val)
+            cell.alignment = Alignment(horizontal='center', vertical='center')
+            cell.border = thin_border
+            if col_idx == 1:
+                cell.font = Font(bold=True)
+
+    # Explanatory note (row 10)
+    ws.merge_cells('A10:D10')
+    ws['A10'] = (
+        "Note: Thermal Efficiency tier ranges apply to both with-char and without-char thermal efficiency. "
+        "Combined tier ratings use the conservative 90% CI bound (lower bound for Thermal Efficiency; "
+        "upper bound for PM2.5 and CO), or the combined mean when the 90% CI is unavailable."
+    )
+    ws['A10'].font = Font(italic=True)
+    ws['A10'].alignment = Alignment(horizontal='left', vertical='center', wrap_text=True)
+    ws.row_dimensions[10].height = 42
+
     # Save the workbook
     wb.save(outputpath)
     line = f"Created ISO Excel Report: {outputpath}"
