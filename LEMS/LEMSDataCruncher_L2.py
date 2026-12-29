@@ -154,7 +154,8 @@ funs = ['plot raw data',
         'compare processed data (formatted)',
         'compare cut data (unformatted)',
         'create custom comparison table',
-        'upload processed data (optional)']
+        'upload processed data (optional)',
+        'export/update Executive Summary LaTeX report']
 
 donelist = [''] * len(funs)  # initialize a list that indicates which data processing steps have been done
 
@@ -722,6 +723,7 @@ while var != 'exit':
                 for f in os.listdir(latex_dir)
                 if f.lower().endswith('.tex')
                 and 'comparison' not in f.lower()
+                and 'exec_summary' not in f.lower()
                 and os.path.isfile(os.path.join(latex_dir, f))
             ]
             default_tmpl = os.path.join(latex_dir, 'report_template.tex')
@@ -742,13 +744,14 @@ while var != 'exit':
             existing_tex_candidates = []
             if os.path.isdir(folder_path):
                 for entry in os.listdir(folder_path):
-                    if not entry.lower().endswith('.tex'):
+                    if not entry.lower().endswith('.tex') or 'exec_summary' in entry.lower():
                         continue
                     candidate = os.path.join(folder_path, entry)
                     if os.path.isfile(candidate):
                         try:
                             with open(candidate, 'r', encoding='utf-8', errors='replace') as tf:
-                                if '% === BEGIN AUTO:' in tf.read():
+                                txt = tf.read()
+                                if '% === BEGIN AUTO:' in txt and '% === EXEC_SUMMARY_DOCUMENT ===' not in txt:
                                     existing_tex_candidates.append(candidate)
                         except OSError:
                             pass
@@ -960,6 +963,85 @@ while var != 'exit':
             traceback.print_exception(type(e), e, e.__traceback__)  # Print error message with line number)
             logs.append(line)
             updatedonelisterror(donelist, var)
+
+    elif var == '19': #export/update Executive Summary LaTeX report
+        print('')
+        script_dir = os.path.dirname(os.path.abspath(__file__))
+        export_script = os.path.join(script_dir, 'report_template_latex', 'export_exec_summary.py')
+        if not os.path.isfile(export_script):
+            line = 'Executive Summary export script not found: ' + export_script
+            print(line)
+            logs.append(line)
+            updatedonelisterror(donelist, var)
+        else:
+            full_tex_candidates = []
+            if os.path.isdir(folder_path):
+                for entry in os.listdir(folder_path):
+                    if not entry.lower().endswith('.tex') or 'exec_summary' in entry.lower():
+                        continue
+                    candidate = os.path.join(folder_path, entry)
+                    if os.path.isfile(candidate):
+                        try:
+                            with open(candidate, 'r', encoding='utf-8', errors='replace') as tf:
+                                txt = tf.read()
+                                if '% === BEGIN AUTO:' in txt and '% === EXEC_SUMMARY_DOCUMENT ===' not in txt:
+                                    full_tex_candidates.append(candidate)
+                        except OSError:
+                            pass
+            full_tex_candidates.sort(key=lambda p: os.path.getmtime(p), reverse=True)
+
+            if not full_tex_candidates:
+                line = 'No full LaTeX report found in ' + folder_path + '. Run step 14 first.'
+                print(line)
+                logs.append(line)
+                updatedonelisterror(donelist, var)
+            else:
+                selected_full_tex = full_tex_candidates[0]
+                if len(full_tex_candidates) > 1 and inputmethod == '1':
+                    print('Available full LaTeX reports:')
+                    for idx, cand in enumerate(full_tex_candidates, 1):
+                        suffix = ' (newest)' if idx == 1 else ''
+                        print('  ' + str(idx) + ' : ' + os.path.basename(cand) + suffix)
+                    choice = input('Select report [1]: ').strip()
+                    if choice.isdigit() and 1 <= int(choice) <= len(full_tex_candidates):
+                        selected_full_tex = full_tex_candidates[int(choice) - 1]
+                else:
+                    print('Source full report: ' + os.path.basename(selected_full_tex))
+
+                has_pdflatex = shutil.which('pdflatex') is not None
+                compile_pdf = False
+                if inputmethod == '1':
+                    if has_pdflatex:
+                        compile_ans = input('Compile Executive Summary PDF with pdflatex if updated? (y/n) [y]: ').strip().lower()
+                        compile_pdf = compile_ans in ('', 'y', 'yes')
+                    else:
+                        line = 'pdflatex not found on PATH; generating .tex file only.'
+                        print(line)
+                        logs.append(line)
+                else:
+                    compile_pdf = has_pdflatex
+
+                cmd = [sys.executable, export_script, selected_full_tex, '--sync-mode', 'ask']
+                if compile_pdf:
+                    cmd.append('--compile')
+                try:
+                    proc = subprocess.run(cmd)
+                    if proc.returncode == 0:
+                        updatedonelist(donelist, var)
+                        line = '\nstep ' + var + ': ' + funs[int(var) - 1] + ' done, back to main menu'
+                        print(line)
+                        logs.append(line)
+                    else:
+                        line = 'Error: Executive Summary export script exited with code ' + str(proc.returncode)
+                        print(line)
+                        logs.append(line)
+                        updatedonelisterror(donelist, var)
+                except Exception as e:
+                    line = 'Error: ' + str(e)
+                    print(line)
+                    traceback.print_exception(type(e), e, e.__traceback__)
+                    logs.append(line)
+                    updatedonelisterror(donelist, var)
 
     elif var == 'exit':
         pass

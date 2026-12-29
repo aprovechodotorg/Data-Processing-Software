@@ -750,17 +750,21 @@ METRICS_SECTION_COMMENT = "% Auto-populated summary & environmental metrics"
 
 
 def find_existing_report_tex(output_dir: Path, expected_name: str) -> Path | None:
-    """Locate an existing marker-bearing report .tex file in output_dir."""
+    """Locate an existing marker-bearing full report .tex file in output_dir."""
     if not output_dir.is_dir():
         return None
     expected = output_dir / f"{expected_name}.tex"
-    if expected.is_file():
-        if "% === BEGIN AUTO:" in expected.read_text(encoding="utf-8", errors="replace"):
+    if expected.is_file() and "exec_summary" not in expected.name.lower():
+        txt = expected.read_text(encoding="utf-8", errors="replace")
+        if "% === BEGIN AUTO:" in txt and "% === EXEC_SUMMARY_DOCUMENT ===" not in txt:
             return expected
-    candidates = [
-        p for p in output_dir.glob("*.tex")
-        if p.is_file() and "% === BEGIN AUTO:" in p.read_text(encoding="utf-8", errors="replace")
-    ]
+    candidates = []
+    for p in output_dir.glob("*.tex"):
+        if not p.is_file() or "exec_summary" in p.name.lower():
+            continue
+        txt = p.read_text(encoding="utf-8", errors="replace")
+        if "% === BEGIN AUTO:" in txt and "% === EXEC_SUMMARY_DOCUMENT ===" not in txt:
+            candidates.append(p)
     if candidates:
         return max(candidates, key=lambda p: p.stat().st_mtime)
     return None

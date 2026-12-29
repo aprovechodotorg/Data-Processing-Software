@@ -1,0 +1,225 @@
+% === EXEC_SUMMARY_DOCUMENT ===
+% === SOURCE_SUMMARY_SHA256: UNINITIALIZED ===
+% === RENDERED_SUMMARY_SHA256: UNINITIALIZED ===
+\RequirePackage{fix-cm}
+\documentclass[11pt,letterpaper]{article}
+
+% ==============================================================================
+% Template Metadata & Auto-Populated Data Macros
+% ==============================================================================
+\newcommand{\todo}[1]{\textcolor{red!75!black}{\textbf{[TODO:} #1\textbf{]}}}
+
+% === BEGIN AUTO: METADATA ===
+\newcommand{\StoveNameA}{[Stove A]}
+\newcommand{\StoveNameB}{[Stove B]}
+\newcommand{\ClientName}{[Client Name]}
+\newcommand{\ReportTitle}{Laboratory Testing and Comparison of \StoveNameA{} and \StoveNameB}
+\newcommand{\ReportSubtitleOne}{In compliance with ISO 19867-1:2018}
+\newcommand{\ReportSubtitleTwo}{Including fuel use, emissions, and comparative performance}
+\newcommand{\ReportAuthor}{[Author Name]}
+\newcommand{\ReportAuthorRole}{Research and Design Engineer}
+\newcommand{\ReportDate}{[MM/DD/YYYY]}
+\newcommand{\ReportApprover}{Sam Bentson}
+\newcommand{\ReportApproverRole}{Lab Manager}
+
+\newcommand{\StoveCaptionA}{\todo{Describe the \StoveNameA{} cookstove, cooking vessel, and configuration.}}
+\newcommand{\StoveFigureBlockA}{%
+  \fbox{\parbox{0.9\linewidth}{\centering\vspace{0.9in}\todo{Insert photo of \StoveNameA{} (\texttt{--stove-image-a})}\vspace{0.9in}}}%
+}
+\newcommand{\StoveCaptionB}{\todo{Describe the \StoveNameB{} cookstove, cooking vessel, and configuration.}}
+\newcommand{\StoveFigureBlockB}{%
+  \fbox{\parbox{0.9\linewidth}{\centering\vspace{0.9in}\todo{Insert photo of \StoveNameB{} (\texttt{--stove-image-b})}\vspace{0.9in}}}%
+}
+
+% Auto-populated summary & environmental metrics
+\newcommand{\TierEffNoCharA}{[X]}
+\newcommand{\TierEffWithCharA}{[X]}
+\newcommand{\TierPMA}{[X]}
+\newcommand{\TierCOA}{[X]}
+\newcommand{\NumReplicatesA}{5}
+\newcommand{\PhasesTestedA}{High, Medium, and Low Power}
+\newcommand{\TestDateRangeA}{[Test Date(s)]}
+\newcommand{\LabTempMinA}{[T\_min]}
+\newcommand{\LabTempMaxA}{[T\_max]}
+\newcommand{\LabRHMinA}{[RH\_min]}
+\newcommand{\LabRHMaxA}{[RH\_max]}
+\newcommand{\LabPressMinA}{[P\_min]}
+\newcommand{\LabPressMaxA}{[P\_max]}
+\newcommand{\FuelSpeciesA}{[Fuel Species]}
+\newcommand{\FuelDimensionsA}{[Fuel Dimensions]}
+\newcommand{\FuelMCA}{[MC]}
+\newcommand{\FuelHHVA}{[HHV]}
+\newcommand{\FuelLHVA}{[LHV]}
+\newcommand{\CharLHVA}{[Char LHV]}
+\newcommand{\FuelEHVA}{[EHV]}
+
+\newcommand{\TierEffNoCharB}{[X]}
+\newcommand{\TierEffWithCharB}{[X]}
+\newcommand{\TierPMB}{[X]}
+\newcommand{\TierCOB}{[X]}
+\newcommand{\NumReplicatesB}{5}
+\newcommand{\PhasesTestedB}{High, Medium, and Low Power}
+\newcommand{\TestDateRangeB}{[Test Date(s)]}
+\newcommand{\LabTempMinB}{[T\_min]}
+\newcommand{\LabTempMaxB}{[T\_max]}
+\newcommand{\LabRHMinB}{[RH\_min]}
+\newcommand{\LabRHMaxB}{[RH\_max]}
+\newcommand{\LabPressMinB}{[P\_min]}
+\newcommand{\LabPressMaxB}{[P\_max]}
+\newcommand{\FuelSpeciesB}{[Fuel Species]}
+\newcommand{\FuelDimensionsB}{[Fuel Dimensions]}
+\newcommand{\FuelMCB}{[MC]}
+\newcommand{\FuelHHVB}{[HHV]}
+\newcommand{\FuelLHVB}{[LHV]}
+\newcommand{\CharLHVB}{[Char LHV]}
+\newcommand{\FuelEHVB}{[EHV]}
+% === END AUTO: METADATA ===
+
+% ==============================================================================
+% Packages & Typography
+% ==============================================================================
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage{textcomp}
+\usepackage{tgtermes}        % Serif body font (Cambria-like)
+\usepackage{tgheros}         % Sans-serif headings font (Calibri-like)
+\usepackage{microtype}
+\usepackage[margin=1in]{geometry}
+\usepackage[table]{xcolor}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{array}
+\usepackage{tabularx}
+\usepackage{longtable}
+\usepackage{multirow}
+\usepackage{pdflscape}
+\usepackage{titlesec}
+\usepackage{fancyhdr}
+\usepackage{caption}
+\usepackage{float}
+\usepackage[hidelinks,bookmarksnumbered]{hyperref}
+
+% ==============================================================================
+% Color Palette (Matched to Word Template Theme)
+% ==============================================================================
+\definecolor{TitleBlue}{HTML}{17365D}
+\definecolor{Heading1Blue}{HTML}{345A8A}
+\definecolor{AccentBlue}{HTML}{4F81BD}
+\definecolor{TableHeaderGray}{HTML}{D3D3D3}
+\definecolor{TableSubheaderGray}{HTML}{D9D9D9}
+\definecolor{TableGroupLavender}{HTML}{E6E6FA}
+
+% ==============================================================================
+% Section, Caption & Page Styling
+% ==============================================================================
+\setcounter{secnumdepth}{3}
+\setcounter{tocdepth}{3}
+
+\titleformat{\section}{\normalfont\sffamily\fontsize{16}{19}\selectfont\bfseries\color{Heading1Blue}}{\thesection.}{0.6em}{}
+\titleformat{\subsection}{\normalfont\sffamily\fontsize{13}{16}\selectfont\bfseries\color{AccentBlue}}{\thesubsection}{0.6em}{}
+\titleformat{\subsubsection}{\normalfont\sffamily\fontsize{11}{14}\selectfont\bfseries\color{AccentBlue}}{\thesubsubsection}{0.6em}{}
+
+\captionsetup{
+  font={small,bf},
+  labelfont={color=AccentBlue},
+  textfont={color=AccentBlue},
+  justification=raggedright,
+  singlelinecheck=false
+}
+\captionsetup[table]{position=top}
+\captionsetup[figure]{position=bottom}
+
+\pagestyle{fancy}
+\fancyhf{}
+\fancyfoot[C]{\thepage}
+\renewcommand{\headrulewidth}{0pt}
+\renewcommand{\footrulewidth}{0pt}
+
+\setlength{\parskip}{6pt}
+\setlength{\parindent}{0pt}
+
+\begin{document}
+
+% ==============================================================================
+% Title Page
+% ==============================================================================
+% === BEGIN AUTO: TITLE_PAGE ===
+\hypersetup{pageanchor=false}
+\begin{titlepage}
+\thispagestyle{empty}
+\begin{center}
+  \includegraphics[width=5.8in]{figures/logo_aprovecho.jpg}
+\end{center}
+
+\vspace{0.25in}
+
+{\noindent\sffamily\fontsize{24}{29}\selectfont\color{TitleBlue} \ReportTitle\par}
+\vspace{4pt}
+{\color{AccentBlue}\hrule height 1.5pt}
+\vspace{0.12in}
+
+{\noindent\sffamily\large\itshape\color{AccentBlue}
+\ReportSubtitleOne\\
+\ReportSubtitleTwo\par}
+
+\vspace{0.2in}
+
+Prepared by \ReportAuthor, \ReportAuthorRole, on \ReportDate\\
+Approved by \ReportApprover, \ReportApproverRole
+
+\vspace{0.25in}
+
+\begin{center}
+  \captionsetup{hypcap=false}
+  \begin{minipage}[t]{0.47\textwidth}
+    \centering
+    \StoveFigureBlockA
+    \captionof{figure}{\StoveCaptionA}
+    \label{fig:stove-a}
+  \end{minipage}\hfill
+  \begin{minipage}[t]{0.47\textwidth}
+    \centering
+    \StoveFigureBlockB
+    \captionof{figure}{\StoveCaptionB}
+    \label{fig:stove-b}
+  \end{minipage}
+\end{center}
+
+\vfill
+\noindent\textbf{Prepared for:} \ClientName
+\end{titlepage}
+\hypersetup{pageanchor=true}
+\pagenumbering{arabic}
+% === END AUTO: TITLE_PAGE ===
+
+% ==============================================================================
+% Executive Summary
+% ==============================================================================
+% === BEGIN AUTO: EXEC_SUMMARY_BODY ===
+\section*{Executive Summary}
+
+Two cookstove configurations---\textbf{\StoveNameA{}} and \textbf{\StoveNameB{}}---were tested and compared at the Aprovecho Laboratory using the ARC Laboratory Emissions Monitoring System (LEMS) and the ISO 19867-1:2018 Water Heating Test. \StoveNameA{} was tested across \PhasesTestedA{} (\TestDateRangeA{}, \NumReplicatesA{} replicates), and \StoveNameB{} was tested across \PhasesTestedB{} (\TestDateRangeB{}, \NumReplicatesB{} replicates). \todo{Summarize the primary difference between \StoveNameA{} and \StoveNameB{}, test fuel used, and key comparison takeaways.}
+
+The combined ISO 19867-1:2018 metrics and ISO 19867-3:2018 Voluntary Tiers of Performance are summarized side-by-side in Table~\ref{tab:exec-comparison}. \StoveNameA{} achieved Tier \TierEffNoCharA{} (thermal efficiency without char), Tier \TierEffWithCharA{} (thermal efficiency with char), Tier \TierPMA{} (PM\textsubscript{2.5}), and Tier \TierCOA{} (CO). \StoveNameB{} achieved Tier \TierEffNoCharB{} (thermal efficiency without char), Tier \TierEffWithCharB{} (thermal efficiency with char), Tier \TierPMB{} (PM\textsubscript{2.5}), and Tier \TierCOB{} (CO).
+
+% === BEGIN AUTO: EXEC_COMPARISON_TABLE ===
+\begin{table}[H]
+\centering
+\footnotesize
+\caption{Executive Summary comparison of ISO 19867-1:2018 combined performance metrics and ISO 19867-3:2018 Voluntary Tier ratings for \StoveNameA{} and \StoveNameB{}.}
+\label{tab:exec-comparison}
+\setlength{\tabcolsep}{4pt}
+\renewcommand{\arraystretch}{1.18}
+\begin{tabular}{|>{\raggedright\arraybackslash}p{1.9in}|l|c|c|c|c|}
+\hline
+\rowcolor{TableHeaderGray}
+\multicolumn{2}{|l|}{} & \multicolumn{2}{c|}{\textbf{\StoveNameA}} & \multicolumn{2}{c|}{\textbf{\StoveNameB}} \\ \cline{3-6}
+\rowcolor{TableHeaderGray}
+\multicolumn{2}{|l|}{\multirow{-2}{*}{\textbf{Metric}}} & \textbf{Combined} & \textbf{Tier} & \textbf{Combined} & \textbf{Tier} \\ \hline
+\multicolumn{6}{|c|}{\todo{Run \texttt{import\_comparison\_report.py} to populate Executive Summary ISO comparison table}} \\ \hline
+\end{tabular}
+\end{table}
+% === END AUTO: EXEC_COMPARISON_TABLE ===
+% === END AUTO: EXEC_SUMMARY_BODY ===
+
+\end{document}

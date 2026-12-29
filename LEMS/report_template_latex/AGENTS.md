@@ -11,10 +11,13 @@ This directory provides a reusable LaTeX report template and a Python CLI import
 Required files to keep together when moving this directory:
 - `report_template.tex` — standalone, compilable ISO 19867-1:2018 full template (with Appendix C) and zero stove-specific hardcoded results.
 - `report_template_short.tex` — streamlined standalone, compilable template (Methods-first, concise QC summary in Results, no Appendix C, no title-page approval line) with zero stove-specific hardcoded results.
-- `report_template_comparison.tex` — standalone, compilable two-stove comparison template (side-by-side cover photos, Executive Summary ISO Combined & Tier comparison table, Tier Ranges reference table, Section 3 comparison table(s) & 2-up plots, Appendices A–D for both stoves).
-- `report_template_comparison_short.tex` — streamlined two-stove comparison template omitting Appendix D QC & Carbon Balance tables and title-page approval line.
+- `report_template_comparison.tex` — standalone, compilable two-stove comparison template (side-by-side cover photos, Executive Summary ISO Combined & Tier comparison table, Methods including `Starting sequence`, `Operating procedures`, `Fuel`, and `The cooking vessel`, Tier Ranges reference table, Section 3 comparison table(s) & 2-up plots, Appendices A–D for both stoves).
+- `report_template_comparison_short.tex` — streamlined two-stove comparison template (same restored Methods subsections) omitting Appendix D QC & Carbon Balance tables and title-page approval line.
+- `report_template_exec_summary.tex` — standalone L2 single-stove Executive Summary template (title page + Executive Summary prose & table, no Table of Contents, no List of acronyms, stops before Introduction/Methods).
+- `report_template_comparison_exec_summary.tex` — standalone L3 two-stove comparison Executive Summary template (two side-by-side cover photos + Executive Summary prose & comparison table, no Table of Contents, no List of acronyms, no full-report cross-reference sentence, stops before Methods).
 - `import_iso_report.py` — CLI script that replaces marker blocks in `report_template.tex`, copies required figures, writes `<output_dir>/<output_name>.tex`, and optionally compiles `<output_name>.pdf`.
 - `import_comparison_report.py` — CLI script for two-stove comparison reports (`LEMSDataCruncher_L3.py` Step 13), reusing parsers/helpers from `import_iso_report.py`.
+- `export_exec_summary.py` — CLI script invoked by `LEMSDataCruncher_L2.py` Step 19 and `LEMSDataCruncher_L3.py` Step 14 that extracts `AUTO: METADATA`, `titlepage`, `AUTO: SUMMARY_TABLE` (L2), and `\section*{Executive Summary}` from a full report `.tex` into `<full_stem>_exec_summary.tex`/`.pdf`. Stores `% === EXEC_SUMMARY_DOCUMENT ===`, `SOURCE_SUMMARY_SHA256`, and `RENDERED_SUMMARY_SHA256` comments so full-report discovery ignores summaries, unchanged re-runs skip redundant rebuilds, L3 full-report cross-references (`Section~\ref{sec:individual-results}` / `Section~\ref{sec:comparison}`) are stripped (warning on any other dangling `\ref`), and `--sync-mode {ask,yes,no}` protects local summary edits from silent overwrites.
 - `figures/` — only these **4 static assets** are copied by `STATIC_TEMPLATE_FIGURES`:
   - `logo_aprovecho.jpg`
   - `fig2_iso_phases.png`
@@ -86,6 +89,10 @@ Keep manual engineer narrative placeholders wrapped in `\todo{...}` (defined usi
 
 - **Python**: 3.10+, `openpyxl`, optional `Pillow` (for JPEG EXIF orientation).
 - **TeX**: `pdflatex` (TeX Live packages: `fix-cm`, `tgtermes`, `tgheros`, `microtype`, `geometry`, `xcolor`, `colortbl`, `graphicx`, `booktabs`, `array`, `tabularx`, `longtable`, `multirow`, `pdflscape`, `titlesec`, `fancyhdr`, `caption`, `float`, `hyperref`).
+- **Executive Summary export**:
+  ```bash
+  python3 export_exec_summary.py /path/to/Stove_report.tex --compile --sync-mode ask
+  ```
 - **Typical CLI run**:
   ```bash
   python3 import_iso_report.py /path/to/StoveFolder --client EGA --stove-image stove.jpeg --stove-caption "Description." --compile

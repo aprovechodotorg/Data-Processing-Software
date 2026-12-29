@@ -1156,20 +1156,26 @@ def _replace_named_figure_block(header_text: str, macro_name: str, fig_body: str
 
 
 def find_existing_comparison_tex(output_dir: Path, expected_name: str) -> Path | None:
-    """Locate an existing comparison report .tex file in output_dir."""
+    """Locate an existing full comparison report .tex file in output_dir."""
     if not output_dir.is_dir():
         return None
     expected = output_dir / f"{expected_name}.tex"
-    if expected.is_file():
+    if expected.is_file() and "exec_summary" not in expected.name.lower():
         txt = expected.read_text(encoding="utf-8", errors="replace")
-        if "% === BEGIN AUTO: EXEC_COMPARISON_TABLE ===" in txt or "% === BEGIN AUTO: COMPARISON_TABLE ===" in txt:
+        if (
+            "% === EXEC_SUMMARY_DOCUMENT ===" not in txt
+            and ("% === BEGIN AUTO: EXEC_COMPARISON_TABLE ===" in txt or "% === BEGIN AUTO: COMPARISON_TABLE ===" in txt)
+        ):
             return expected
     candidates = []
     for p in output_dir.glob("*.tex"):
-        if not p.is_file():
+        if not p.is_file() or "exec_summary" in p.name.lower():
             continue
         txt = p.read_text(encoding="utf-8", errors="replace")
-        if "% === BEGIN AUTO: EXEC_COMPARISON_TABLE ===" in txt or "% === BEGIN AUTO: COMPARISON_TABLE ===" in txt:
+        if (
+            "% === EXEC_SUMMARY_DOCUMENT ===" not in txt
+            and ("% === BEGIN AUTO: EXEC_COMPARISON_TABLE ===" in txt or "% === BEGIN AUTO: COMPARISON_TABLE ===" in txt)
+        ):
             candidates.append(p)
     if candidates:
         return max(candidates, key=lambda p: p.stat().st_mtime)

@@ -1,0 +1,233 @@
+% === EXEC_SUMMARY_DOCUMENT ===
+% === SOURCE_SUMMARY_SHA256: UNINITIALIZED ===
+% === RENDERED_SUMMARY_SHA256: UNINITIALIZED ===
+\RequirePackage{fix-cm}
+\documentclass[11pt,letterpaper]{article}
+
+% ==============================================================================
+% Template Metadata & Auto-Populated Data Macros
+% ==============================================================================
+\newcommand{\todo}[1]{\textcolor{red!75!black}{\textbf{[TODO:} #1\textbf{]}}}
+
+% === BEGIN AUTO: METADATA ===
+\newcommand{\StoveName}{[Stove Name]}
+\newcommand{\ClientName}{[Client Name]}
+\newcommand{\ReportTitle}{Laboratory Testing of the \StoveName}
+\newcommand{\ReportSubtitleOne}{In compliance with ISO 19867-1:2018}
+\newcommand{\ReportSubtitleTwo}{Including fuel use and emissions}
+\newcommand{\ReportAuthor}{[Author Name]}
+\newcommand{\ReportAuthorRole}{Research and Design Engineer}
+\newcommand{\ReportDate}{[MM/DD/YYYY]}
+\newcommand{\ReportApprover}{Sam Bentson}
+\newcommand{\ReportApproverRole}{Lab Manager}
+
+\newcommand{\StoveCaption}{\todo{Describe the \StoveName{} cookstove, cooking vessel, and configuration.}}
+\newcommand{\StoveFigureBlock}{%
+  \fbox{\parbox{4.2in}{\centering\vspace{1.2in}\todo{Insert photo of \StoveName{} (\texttt{--stove-image})}\vspace{1.2in}}}%
+}
+
+% Auto-populated summary & environmental metrics
+\newcommand{\TierEffNoChar}{[X]}
+\newcommand{\TierEffWithChar}{[X]}
+\newcommand{\TierPM}{[X]}
+\newcommand{\TierCO}{[X]}
+\newcommand{\NumReplicates}{5}
+\newcommand{\TestDateRange}{[Test Date(s)]}
+\newcommand{\LabTempMin}{[T\_min]}
+\newcommand{\LabTempMax}{[T\_max]}
+\newcommand{\LabRHMin}{[RH\_min]}
+\newcommand{\LabRHMax}{[RH\_max]}
+\newcommand{\LabPressMin}{[P\_min]}
+\newcommand{\LabPressMax}{[P\_max]}
+\newcommand{\FuelSpecies}{[Fuel Species]}
+\newcommand{\FuelDimensions}{[Fuel Dimensions]}
+\newcommand{\FuelMC}{[MC]}
+\newcommand{\FuelHHV}{[HHV]}
+\newcommand{\FuelLHV}{[LHV]}
+\newcommand{\CharLHV}{[Char LHV]}
+\newcommand{\FuelEHV}{[EHV]}
+% === END AUTO: METADATA ===
+
+% ==============================================================================
+% Packages & Typography
+% ==============================================================================
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage{textcomp}
+\usepackage{tgtermes}        % Serif body font (Cambria-like)
+\usepackage{tgheros}         % Sans-serif headings font (Calibri-like)
+\usepackage{microtype}
+\usepackage[margin=1in]{geometry}
+\usepackage[table]{xcolor}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{array}
+\usepackage{tabularx}
+\usepackage{longtable}
+\usepackage{multirow}
+\usepackage{pdflscape}
+\usepackage{titlesec}
+\usepackage{fancyhdr}
+\usepackage{caption}
+\usepackage{float}
+\usepackage[hidelinks,bookmarksnumbered]{hyperref}
+
+% ==============================================================================
+% Color Palette (Matched to Word Template Theme)
+% ==============================================================================
+\definecolor{TitleBlue}{HTML}{17365D}
+\definecolor{Heading1Blue}{HTML}{345A8A}
+\definecolor{AccentBlue}{HTML}{4F81BD}
+\definecolor{TableHeaderGray}{HTML}{D3D3D3}
+\definecolor{TableSubheaderGray}{HTML}{D9D9D9}
+\definecolor{TableGroupLavender}{HTML}{E6E6FA}
+
+% ==============================================================================
+% Section, Caption & Page Styling
+% ==============================================================================
+\setcounter{secnumdepth}{3}
+\setcounter{tocdepth}{3}
+
+\titleformat{\section}{\normalfont\sffamily\fontsize{16}{19}\selectfont\bfseries\color{Heading1Blue}}{\thesection.}{0.6em}{}
+\titleformat{\subsection}{\normalfont\sffamily\fontsize{13}{16}\selectfont\bfseries\color{AccentBlue}}{\thesubsection}{0.6em}{}
+\titleformat{\subsubsection}{\normalfont\sffamily\fontsize{11}{14}\selectfont\bfseries\color{AccentBlue}}{\thesubsubsection}{0.6em}{}
+
+\captionsetup{
+  font={small,bf},
+  labelfont={color=AccentBlue},
+  textfont={color=AccentBlue},
+  justification=raggedright,
+  singlelinecheck=false
+}
+\captionsetup[table]{position=top}
+\captionsetup[figure]{position=bottom}
+
+\pagestyle{fancy}
+\fancyhf{}
+\fancyfoot[C]{\thepage}
+\renewcommand{\headrulewidth}{0pt}
+\renewcommand{\footrulewidth}{0pt}
+
+\setlength{\parskip}{6pt}
+\setlength{\parindent}{0pt}
+
+% Shared Summary of Results Table Macro
+\newcommand{\SummaryResultsTable}[2]{%
+  \begin{table}[H]
+  \centering
+  \footnotesize
+  \caption{#1}
+  \label{#2}
+  \setlength{\tabcolsep}{5pt}
+  \renewcommand{\arraystretch}{1.18}
+  \begin{tabular}{|>{\raggedright\arraybackslash}p{1.95in}|l|c|c|c|c|c|}
+  \hline
+% === BEGIN AUTO: SUMMARY_TABLE ===
+\rowcolor{TableHeaderGray}
+\multicolumn{2}{|l|}{} & \multicolumn{4}{c|}{\textbf{Test Sequence Phase}} & \\ \cline{3-6}
+\rowcolor{TableHeaderGray}
+\multicolumn{2}{|l|}{\multirow{-2}{*}{\textbf{Metric}}} & \textbf{High} & \textbf{Medium} & \textbf{Low} & \textbf{Combined} & \multirow{-2}{*}{\textbf{Tier Rating}} \\ \hline
+\multirow{3}{*}{\raggedright\arraybackslash Thermal Efficiency without char (\%)} & Mean & -- & -- & -- & -- & \multirow{3}{*}{--} \\
+\cline{2-6}
+ & SD & -- & -- & -- & -- &  \\
+\cline{2-6}
+ & 90\% CI & -- & -- & -- & -- &  \\
+\hline
+\multirow{3}{*}{\raggedright\arraybackslash Thermal Efficiency with char (\%)} & Mean & -- & -- & -- & -- & \multirow{3}{*}{--} \\
+\cline{2-6}
+ & SD & -- & -- & -- & -- &  \\
+\cline{2-6}
+ & 90\% CI & -- & -- & -- & -- &  \\
+\hline
+\multirow{2}{*}{\raggedright\arraybackslash Char Energy Productivity (\%)} & Mean & -- & -- & -- & -- & \multirow{2}{*}{N/A} \\
+\cline{2-6}
+ & SD & -- & -- & -- & -- &  \\
+\hline
+\multirow{2}{*}{\raggedright\arraybackslash Char Mass Productivity (\%)} & Mean & -- & -- & -- & -- & \multirow{2}{*}{N/A} \\
+\cline{2-6}
+ & SD & -- & -- & -- & -- &  \\
+\hline
+\multirow{2}{*}{\raggedright\arraybackslash Cooking Power (kW)} & Mean & -- & -- & -- & \multicolumn{2}{c|}{\multirow{2}{*}{N/A}} \\
+\cline{2-5}
+ & SD & -- & -- & -- & \multicolumn{2}{c|}{} \\
+\hline
+\multirow{2}{*}{\raggedright\arraybackslash Fuel Burning Rate (g/min)} & Mean & -- & -- & -- & \multicolumn{2}{c|}{\multirow{2}{*}{N/A}} \\
+\cline{2-5}
+ & SD & -- & -- & -- & \multicolumn{2}{c|}{} \\
+\hline
+\multirow{3}{*}{\raggedright\arraybackslash PM\textsubscript{2.5} per useful energy (mg/MJ)} & Mean & -- & -- & -- & -- & \multirow{3}{*}{--} \\
+\cline{2-6}
+ & SD & -- & -- & -- & -- &  \\
+\cline{2-6}
+ & 90\% CI & -- & -- & -- & -- &  \\
+\hline
+\multirow{3}{*}{\raggedright\arraybackslash CO per useful energy (g/MJ)} & Mean & -- & -- & -- & -- & \multirow{3}{*}{--} \\
+\cline{2-6}
+ & SD & -- & -- & -- & -- &  \\
+\cline{2-6}
+ & 90\% CI & -- & -- & -- & -- &  \\
+\hline
+Safety & Score & \multicolumn{4}{c|}{} & N/A \\ \hline
+Durability & Score & \multicolumn{4}{c|}{} & N/A \\ \hline
+% === END AUTO: SUMMARY_TABLE ===
+  \end{tabular}
+  \end{table}
+}
+
+\begin{document}
+
+% ==============================================================================
+% Title Page
+% ==============================================================================
+% === BEGIN AUTO: TITLE_PAGE ===
+\hypersetup{pageanchor=false}
+\begin{titlepage}
+\thispagestyle{empty}
+\begin{center}
+  \includegraphics[width=5.8in]{figures/logo_aprovecho.jpg}
+\end{center}
+
+\vspace{0.3in}
+
+{\noindent\sffamily\fontsize{26}{31}\selectfont\color{TitleBlue} \ReportTitle\par}
+\vspace{4pt}
+{\color{AccentBlue}\hrule height 1.5pt}
+\vspace{0.15in}
+
+{\noindent\sffamily\large\itshape\color{AccentBlue}
+\ReportSubtitleOne\\
+\ReportSubtitleTwo\par}
+
+\vspace{0.25in}
+
+Prepared by \ReportAuthor, \ReportAuthorRole, on \ReportDate\\
+Approved by \ReportApprover, \ReportApproverRole
+
+\vspace{0.2in}
+
+\begin{center}
+  \captionsetup{hypcap=false}
+  \StoveFigureBlock
+  \captionof{figure}{\StoveCaption}
+  \label{fig:stove}
+\end{center}
+
+\vfill
+\noindent\textbf{Prepared for:} \ClientName
+\end{titlepage}
+\hypersetup{pageanchor=true}
+\pagenumbering{arabic}
+% === END AUTO: TITLE_PAGE ===
+
+% ==============================================================================
+% Executive Summary
+% ==============================================================================
+% === BEGIN AUTO: EXEC_SUMMARY_BODY ===
+\section*{Executive Summary}
+
+The \StoveName{} cookstove was tested at the Aprovecho Laboratory (\TestDateRange{}). Standard laboratory tests were carried out using the ARC Laboratory Emissions Monitoring System (LEMS) and the ISO 19867-1:2018 Water Heating Test at three power levels (high, medium, and low) across \NumReplicates{} replicates. \todo{Summarize stove feeding/fueling procedure and test fuel used.} The primary ISO metrics are provided in Table~\ref{tab:summary-exec} and are shown against the ISO 19867-3:2018 Voluntary Tiers of Performance. The stove was rated Tier \TierEffNoChar{} for thermal efficiency without char, Tier \TierEffWithChar{} for thermal efficiency with char, Tier \TierPM{} for PM\textsubscript{2.5} emissions, and Tier \TierCO{} for CO emissions.
+
+\SummaryResultsTable{Summary of results}{tab:summary-exec}
+% === END AUTO: EXEC_SUMMARY_BODY ===
+
+\end{document}
