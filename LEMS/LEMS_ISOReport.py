@@ -1,3 +1,5 @@
+import csv
+import os
 import pandas as pd
 import numpy as np
 from openpyxl import Workbook
@@ -6,17 +8,141 @@ from openpyxl.utils import get_column_letter
 import math
 import  LEMS_DataProcessing_IO as io
 
+ISO_OMISSIONS_FILENAME = "ISOReportOmissions.csv"
 
-def LEMS_ISOReport(data_values, units, outputpath, logpath):
+ISO_REPORT_METRIC_CATALOG = [
+    # ISO Report Table metrics (10)
+    {"key": "eff_wo_char", "name": "Thermal Efficiency without char", "sheets": "ISO Report Table + Power Sheets"},
+    {"key": "eff_w_char", "name": "Thermal Efficiency with char", "sheets": "ISO Report Table + Power Sheets"},
+    {"key": "char_energy_productivity", "name": "Char Energy Productivity", "sheets": "ISO Report Table + Power Sheets"},
+    {"key": "char_mass_productivity", "name": "Char Mass Productivity", "sheets": "ISO Report Table + Power Sheets"},
+    {"key": "cooking_power", "name": "Cooking Power", "sheets": "ISO Report Table + Power Sheets"},
+    {"key": "burn_rate_dry", "name": "Fuel Burning Rate (dry basis)", "sheets": "ISO Report Table + Power Sheets"},
+    {"key": "PM_useful_eng_deliver", "name": "PM2.5 per useful energy", "sheets": "ISO Report Table + Power Sheets"},
+    {"key": "CO_useful_eng_deliver", "name": "CO per useful energy", "sheets": "ISO Report Table + Power Sheets"},
+    {"key": "safety", "name": "Safety", "sheets": "ISO Report Table"},
+    {"key": "durability", "name": "Durability", "sheets": "ISO Report Table"},
+    # Power-sheet-only metrics (26)
+    {"key": "fuel_dry_mass", "name": "Fuel mass, dry", "sheets": "Power Sheets"},
+    {"key": "MCE", "name": "Modified combustion efficiency", "sheets": "Power Sheets"},
+    {"key": "PM_total_mass", "name": "PM2.5 total mass", "sheets": "Power Sheets"},
+    {"key": "PM_fuel_dry_mass", "name": "PM2.5 mass per dry fuel mass", "sheets": "Power Sheets"},
+    {"key": "PM_fuel_energy_w_char", "name": "PM2.5 mass per fuel energy", "sheets": "Power Sheets"},
+    {"key": "PM_mass_time", "name": "PM2.5 mass per time", "sheets": "Power Sheets"},
+    {"key": "CO_total_mass", "name": "CO total mass", "sheets": "Power Sheets"},
+    {"key": "CO_fuel_dry_mass", "name": "CO mass per dry fuel mass", "sheets": "Power Sheets"},
+    {"key": "CO_fuel_energy_w_char", "name": "CO mass per fuel energy", "sheets": "Power Sheets"},
+    {"key": "CO_mass_time", "name": "CO mass per time", "sheets": "Power Sheets"},
+    {"key": "CO2_total_mass", "name": "CO2 total mass", "sheets": "Power Sheets"},
+    {"key": "CO2_fuel_dry_mass", "name": "CO2 mass per dry fuel mass", "sheets": "Power Sheets"},
+    {"key": "CO2_fuel_energy_w_char", "name": "CO2 mass per fuel energy", "sheets": "Power Sheets"},
+    {"key": "CO2_useful_eng_deliver", "name": "CO2 mass per useful energy delivered", "sheets": "Power Sheets"},
+    {"key": "CO2_mass_time", "name": "CO2 mass per time", "sheets": "Power Sheets"},
+    {"key": "BC_total_mass", "name": "BC total mass", "sheets": "Power Sheets"},
+    {"key": "BC_fuel_dry_mass", "name": "BC mass per dry fuel mass", "sheets": "Power Sheets"},
+    {"key": "BC_fuel_energy_w_char", "name": "BC mass per fuel energy", "sheets": "Power Sheets"},
+    {"key": "BC_useful_eng_deliver", "name": "BC mass per useful energy delivered", "sheets": "Power Sheets"},
+    {"key": "BC_mass_time", "name": "BC mass per time", "sheets": "Power Sheets"},
+    {"key": "fuel_mc_1", "name": "Fuel moisture content (wet basis)", "sheets": "Power Sheets"},
+    {"key": "fuel_higher_heating_value_1", "name": "Fuel higher heating value", "sheets": "Power Sheets"},
+    {"key": "fuel_higher_heating_value_2", "name": "Char higher heating value", "sheets": "Power Sheets"},
+    {"key": "fuel_net_calorific_value_1", "name": "Fuel lower heating value", "sheets": "Power Sheets"},
+    {"key": "fuel_net_calorific_value_2", "name": "Char lower heating value", "sheets": "Power Sheets"},
+    {"key": "fuel_effective_calorific_value_1", "name": "Fuel effective heating value", "sheets": "Power Sheets"},
+]
+
+ISO_OMISSION_PRESETS = {
+    "full": set(),
+    "no_eff_wo_char": {"eff_wo_char"},
+    "charcoal": {
+        "eff_wo_char",
+        "char_energy_productivity",
+        "char_mass_productivity",
+        "fuel_higher_heating_value_2",
+        "fuel_net_calorific_value_2",
+    },
+}
+
+_OMIT_FALSE_VALUES = {"0", "false", "no", "n", "omit", "off"}
+_OMIT_TRUE_VALUES = {"1", "true", "yes", "y", "omit", "on"}
+
+
+def write_iso_omissions_csv(csv_path, preset="full", included_keys=None):
+    """Write ISOReportOmissions.csv listing all 36 ISO report metrics with Included (1/0)."""
+    if included_keys is not None:
+        included_set = set(included_keys)
+    else:
+        if preset not in ISO_OMISSION_PRESETS:
+            raise ValueError(f"Unknown ISO omission preset: {preset}")
+        omitted_set = ISO_OMISSION_PRESETS[preset]
+        included_set = {m["key"] for m in ISO_REPORT_METRIC_CATALOG if m["key"] not in omitted_set}
+
+    parent = os.path.dirname(os.path.abspath(csv_path))
+    if parent:
+        os.makedirs(parent, exist_ok=True)
+    with open(csv_path, "w", newline="", encoding="utf-8") as f:
+        writer = csv.writer(f)
+        writer.writerow(["MetricKey", "MetricName", "Sheets", "Included"])
+        for metric in ISO_REPORT_METRIC_CATALOG:
+            inc = 1 if metric["key"] in included_set else 0
+            writer.writerow([metric["key"], metric["name"], metric["sheets"], inc])
+    return csv_path
+
+
+def load_iso_omissions_csv(csv_path):
+    """Read ISOReportOmissions.csv and return the set of omitted MetricKey strings."""
+    if not csv_path or not os.path.isfile(csv_path):
+        return set()
+    omitted = set()
+    with open(csv_path, "r", newline="", encoding="utf-8-sig") as f:
+        reader = csv.DictReader(f)
+        if not reader.fieldnames:
+            return set()
+        col_map = {name.strip().lower(): name for name in reader.fieldnames if name}
+        key_col = col_map.get("metrickey") or col_map.get("key") or col_map.get("variable")
+        inc_col = col_map.get("included")
+        omit_col = col_map.get("omit")
+        if not key_col or (not inc_col and not omit_col):
+            return set()
+        for row in reader:
+            raw_key = (row.get(key_col) or "").strip()
+            if not raw_key:
+                continue
+            if inc_col is not None:
+                val = (row.get(inc_col) or "").strip().lower()
+                if val in _OMIT_FALSE_VALUES:
+                    omitted.add(raw_key)
+            elif omit_col is not None:
+                val = (row.get(omit_col) or "").strip().lower()
+                if val in _OMIT_TRUE_VALUES:
+                    omitted.add(raw_key)
+    return omitted
+
+
+def LEMS_ISOReport(data_values, units, outputpath, logpath, omissions_path=None):
     """
     Creates a formatted Excel table showing metrics similar to the reference image.
 
     Parameters:
     data_values (dict): Dictionary containing metrics data from PEMS_L2 function
-    output_file_path (str): Path for saving the output Excel file
+    outputpath (str): Path for saving the output Excel file
+    omissions_path (str|None): Optional path to ISOReportOmissions.csv. When None,
+        auto-checks for ISOReportOmissions.csv beside outputpath.
     """
 
     logs = []
+
+    if omissions_path is None:
+        omissions_path = os.path.join(os.path.dirname(os.path.abspath(outputpath)), ISO_OMISSIONS_FILENAME)
+    omitted_keys = load_iso_omissions_csv(omissions_path) if os.path.isfile(omissions_path) else set()
+    if os.path.isfile(omissions_path):
+        if omitted_keys:
+            omitted_list = ", ".join(sorted(omitted_keys))
+            line = f"Loaded ISO report omissions from {omissions_path} (omitting: {omitted_list})"
+        else:
+            line = f"Loaded ISO report omissions from {omissions_path} (omitting none / Full)"
+        print(line)
+        logs.append(line)
 
     # Create a new workbook and select the active sheet
     wb = Workbook()
@@ -67,24 +193,25 @@ def LEMS_ISOReport(data_values, units, outputpath, logpath):
     # Define the metrics to be included in the table
     metrics = [
         {"name": f"Thermal Efficiency without char ({units.get('eff_wo_char_hp', 'N/A')})", "key_base": "eff_wo_char",
-         "tier_key": "tier_eff_wo_char"},
+         "config_key": "eff_wo_char", "tier_key": "tier_eff_wo_char"},
         {"name": f"Thermal Efficiency with char ({units.get('eff_w_char_hp', 'N/A')})", "key_base": "eff_w_char",
-         "tier_key":"tier_eff_w_char"},
+         "config_key": "eff_w_char", "tier_key": "tier_eff_w_char"},
         {"name": f"Char Energy Productivity ({units.get('char_energy_productivity_hp', 'N/A')})", "key_base":
-            "char_energy_productivity", "tier_key": None},
+            "char_energy_productivity", "config_key": "char_energy_productivity", "tier_key": None},
         {"name": f"Char Mass Productivity ({units.get('char_mass_productivity_hp', 'N/A')})", "key_base":
-            "char_mass_productivity", "tier_key": None},
+            "char_mass_productivity", "config_key": "char_mass_productivity", "tier_key": None},
         {"name": f"Cooking Power ({units.get('cooking_power_hp', 'N/A')})", "key_base": "cooking_power",
-         "tier_key": None},
+         "config_key": "cooking_power", "tier_key": None},
         {"name": f"Fuel Burning Rate ({units.get('burn_rate_dry_hp', 'N/A')})", "key_base": "burn_rate_dry",
-         "tier_key": None},
+         "config_key": "burn_rate_dry", "tier_key": None},
         {"name": f"PM2.5 per useful energy ({units.get('PM_useful_eng_deliver_hp', 'N/A')})", "key_base":
-            "PM_useful_eng_deliver", "tier_key": "tier_PM_useful_eng_deliver"},
+            "PM_useful_eng_deliver", "config_key": "PM_useful_eng_deliver", "tier_key": "tier_PM_useful_eng_deliver"},
         {"name": f"CO per useful energy ({units.get('CO_useful_eng_deliver_hp', 'N/A')})", "key_base":
-            "CO_useful_eng_deliver", "tier_key": "tier_CO_useful_eng_deliver"},
-        {"name": "Safety", "key_base": None, "tier_key": None},
-        {"name": "Durability", "key_base": None, "tier_key": None}
+            "CO_useful_eng_deliver", "config_key": "CO_useful_eng_deliver", "tier_key": "tier_CO_useful_eng_deliver"},
+        {"name": "Safety", "key_base": None, "config_key": "safety", "tier_key": None},
+        {"name": "Durability", "key_base": None, "config_key": "durability", "tier_key": None}
     ]
+    metrics = [m for m in metrics if m["config_key"] not in omitted_keys]
 
     # Current row index (starting after headers)
     row_idx = 3
@@ -348,6 +475,7 @@ def LEMS_ISOReport(data_values, units, outputpath, logpath):
             {"name": "Char lower heating value", "key_base": "fuel_net_calorific_value_2"},
             {"name": "Fuel effective heating value", "key_base": "fuel_effective_calorific_value_1"},
         ]
+        base_metrics = [m for m in base_metrics if m["key_base"] not in omitted_keys]
 
         # Create phase-specific metrics list with keys and units
         metrics = []

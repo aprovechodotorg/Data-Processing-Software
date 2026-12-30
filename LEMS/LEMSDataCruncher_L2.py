@@ -33,7 +33,13 @@ from LEMS_L2FileSelector import (
     select_test_files_gui,
     write_saved_l2_paths,
 )
-from LEMS_ISOReport import LEMS_ISOReport
+from LEMS_ISOReport import (
+    LEMS_ISOReport,
+    ISO_OMISSIONS_FILENAME,
+    ISO_OMISSION_PRESETS,
+    load_iso_omissions_csv,
+    write_iso_omissions_csv,
+)
 from LEMS_MakeInputFile_EnergyCalcs import LEMS_MakeInputFile_EnergyCalcs
 from LEMS_EnergyCalcs_ISO import LEMS_EnergyCalcs
 from LEMS_EnergyCalcs_L2 import LEMS_EnergyCalcs_L2
@@ -701,7 +707,41 @@ while var != 'exit':
             print(line)
             logs.append(line)
             outputpath = os.path.join(folder_path, 'ISOReport.xlsx')
-            LEMS_ISOReport(data, units, outputpath, logpath)
+            omissions_path = os.path.join(folder_path, ISO_OMISSIONS_FILENAME)
+            if inputmethod == '1':
+                print('')
+                if os.path.isfile(omissions_path):
+                    existing_omitted = load_iso_omissions_csv(omissions_path)
+                    omitted_desc = ', '.join(sorted(existing_omitted)) if existing_omitted else 'none (Full)'
+                    print(f'Existing {ISO_OMISSIONS_FILENAME} found (omitting: {omitted_desc})')
+                    print('  Enter : Use existing ' + ISO_OMISSIONS_FILENAME)
+                    print('  1     : Full (include all metrics)')
+                    print('  2     : No Eff Without Char (omit eff_wo_char)')
+                    print('  3     : Charcoal (omit eff_wo_char, char productivity & char HHV/LHV)')
+                    print('  4     : Custom (edit ' + ISO_OMISSIONS_FILENAME + ')')
+                    omit_choice = input('Select ISO report metrics preset [existing]: ').strip()
+                else:
+                    print('Select ISO report metrics preset:')
+                    print('  1 : Full (include all metrics) [default]')
+                    print('  2 : No Eff Without Char (omit eff_wo_char)')
+                    print('  3 : Charcoal (omit eff_wo_char, char productivity & char HHV/LHV)')
+                    print('  4 : Custom (create and edit ' + ISO_OMISSIONS_FILENAME + ')')
+                    omit_choice = input('Select preset [1]: ').strip() or '1'
+
+                if omit_choice == '1':
+                    write_iso_omissions_csv(omissions_path, preset='full')
+                elif omit_choice == '2':
+                    write_iso_omissions_csv(omissions_path, preset='no_eff_wo_char')
+                elif omit_choice == '3':
+                    write_iso_omissions_csv(omissions_path, preset='charcoal')
+                elif omit_choice == '4':
+                    if not os.path.isfile(omissions_path):
+                        write_iso_omissions_csv(omissions_path, preset='full')
+                    print('Omissions config file: ' + omissions_path)
+                    input('Edit ISOReportOmissions.csv (set Included to 0 to omit a metric), save, and press Enter when done.')
+                elif omit_choice != '' or not os.path.isfile(omissions_path):
+                    print('Invalid selection; defaulting to existing/full.')
+            LEMS_ISOReport(data, units, outputpath, logpath, omissions_path=omissions_path)
         except Exception as e:  # If error in called fuctions, return error but don't quit
             line = 'Error: ' + str(e)
             print(line)

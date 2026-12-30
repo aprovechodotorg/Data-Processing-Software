@@ -12,7 +12,14 @@ from LEMS_EmissionCalcs import LEMS_EmissionCalcs
 from LEMS_CSVFormatted_L2 import LEMS_CSVFormatted_L2
 from LEMS_GasChecks import LEMS_GasChecks
 from LEMS_Realtime import LEMS_Realtime
-from LEMS_ISOReport import LEMS_ISOReport
+from LEMS_ISOReport import (
+    LEMS_ISOReport,
+    ISO_OMISSIONS_FILENAME,
+    ISO_REPORT_METRIC_CATALOG,
+    ISO_OMISSION_PRESETS,
+    load_iso_omissions_csv,
+    write_iso_omissions_csv,
+)
 from LEMS_BlackCarbon import LEMS_BlackCarbon
 from matplotlib.figure import Figure
 from matplotlib.backends.backend_agg import FigureCanvasAgg
@@ -30,6 +37,187 @@ import pandas as pd
 import threading
 import traceback
 import csv
+
+
+def prompt_iso_report_omissions(parent, omissions_path):
+    """Open modal dialog to choose an ISO report preset or custom included metrics.
+
+    Returns (confirmed: bool, omissions_path: str | None).
+    """
+    dialog = ISOReportOmissionsDialog(parent, omissions_path)
+    parent.wait_window(dialog)
+    return dialog.result
+
+
+class ISOReportOmissionsDialog(tk.Toplevel):
+    def __init__(self, parent, omissions_path):
+        super().__init__(parent)
+        self.title("ISO Report Metrics Configuration")
+        self.omissions_path = omissions_path
+        self.result = (False, None)
+        self._updating_vars = False
+        self.has_existing = os.path.isfile(omissions_path)
+        self.existing_omitted = load_iso_omissions_csv(omissions_path) if self.has_existing else set()
+
+        self.transient(parent)
+        self.grab_set()
+        self.resizable(True, True)
+        self.minsize(560, 500)
+
+        outer = tk.Frame(self, padx=14, pady=10)
+        outer.pack(fill="both", expand=True)
+
+        tk.Label(
+            outer,
+            text="Select which metrics to include in ISOReport.xlsx:",
+            font=("TkDefaultFont", 11, "bold"),
+            anchor="w",
+        ).pack(fill="x", pady=(0, 6))
+
+        preset_frame = tk.LabelFrame(outer, text="Preset", padx=10, pady=6)
+        preset_frame.pack(fill="x", pady=(0, 8))
+
+        default_choice = "existing" if self.has_existing else "full"
+        self.preset_var = tk.StringVar(value=default_choice)
+
+        options = []
+        if self.has_existing:
+            n_omit = len(self.existing_omitted)
+            options.append((
+                "existing",
+                f"Use existing {ISO_OMISSIONS_FILENAME} ({n_omit} omitted)",
+            ))
+        options.extend([
+            ("full", "Full (include all metrics)"),
+            ("no_eff_wo_char", "No Eff Without Char (omit Thermal Efficiency without char)"),
+            ("charcoal", "Charcoal (omit Eff w/o char, Char productivity & Char HHV/LHV)"),
+            ("custom", "Custom (select included metrics below)"),
+        ])
+        for value, label in options:
+            tk.Radiobutton(
+                preset_frame,
+                text=label,
+                variable=self.preset_var,
+                value=value,
+                command=self._apply_preset,
+                anchor="w",
+            ).pack(fill="x", pady=1)
+
+        list_frame = tk.LabelFrame(outer, text="Metrics (checked = Included)", padx=6, pady=6)
+        list_frame.pack(fill="both", expand=True, pady=(0, 6))
+
+        btn_bar = tk.Frame(list_frame)
+        btn_bar.pack(fill="x", pady=(0, 4))
+        tk.Button(btn_bar, text="Select All", command=self._select_all).pack(side="left", padx=(0, 6))
+        tk.Button(btn_bar, text="Deselect All", command=self._deselect_all).pack(side="left")
+        self.status_label = tk.Label(btn_bar, text="", anchor="e")
+        self.status_label.pack(side="right")
+
+        canvas_container = tk.Frame(list_frame)
+        canvas_container.pack(fill="both", expand=True)
+        self.canvas = tk.Canvas(canvas_container, borderwidth=0, highlightthickness=0)
+        vsb = tk.Scrollbar(canvas_container, orient="vertical", command=self.canvas.yview)
+        self.checks_frame = tk.Frame(self.canvas)
+        self.checks_frame.bind(
+            "<Configure>",
+            lambda _e: self.canvas.configure(scrollregion=self.canvas.bbox("all")),
+        )
+        self.canvas.create_window((0, 0), window=self.checks_frame, anchor="nw")
+        self.canvas.configure(yscrollcommand=vsb.set)
+        self.canvas.pack(side="left", fill="both", expand=True)
+        vsb.pack(side="right", fill="y")
+
+        self.metric_vars = {}
+        for idx, metric in enumerate(ISO_REPORT_METRIC_CATALOG):
+            var = tk.IntVar(value=1)
+            self.metric_vars[metric["key"]] = var
+            row = tk.Frame(self.checks_frame)
+            row.grid(row=idx, column=0, sticky="w", padx=4, pady=1)
+            cb = tk.Checkbutton(
+                row,
+                text=metric["name"],
+                variable=var,
+                command=self._on_checkbox_toggle,
+                anchor="w",
+            )
+            cb.pack(side="left")
+            tk.Label(
+                row,
+                text=f"  [{metric['sheets']}]",
+                fg="#555555",
+                font=("TkDefaultFont", 9),
+            ).pack(side="left")
+
+        tk.Label(
+            outer,
+            text=f"Settings are saved to {ISO_OMISSIONS_FILENAME} in the stove folder and can also be edited in Excel.",
+            fg="#444444",
+            wraplength=530,
+            justify="left",
+            anchor="w",
+        ).pack(fill="x", pady=(0, 8))
+
+        action_frame = tk.Frame(outer)
+        action_frame.pack(fill="x")
+        tk.Button(action_frame, text="Cancel", width=10, command=self._on_cancel).pack(side="right", padx=(6, 0))
+        tk.Button(action_frame, text="OK", width=10, command=self._on_ok, bg="lightgreen").pack(side="right")
+
+        self.protocol("WM_DELETE_WINDOW", self._on_cancel)
+        self._apply_preset()
+
+    def _update_status(self):
+        total = len(ISO_REPORT_METRIC_CATALOG)
+        included = sum(1 for v in self.metric_vars.values() if v.get() == 1)
+        self.status_label.config(text=f"Included: {included} / {total} (Omitted: {total - included})")
+
+    def _set_omitted(self, omitted_set):
+        self._updating_vars = True
+        try:
+            for metric in ISO_REPORT_METRIC_CATALOG:
+                self.metric_vars[metric["key"]].set(0 if metric["key"] in omitted_set else 1)
+        finally:
+            self._updating_vars = False
+        self._update_status()
+
+    def _apply_preset(self):
+        choice = self.preset_var.get()
+        if choice == "existing":
+            self._set_omitted(self.existing_omitted)
+        elif choice in ISO_OMISSION_PRESETS:
+            self._set_omitted(ISO_OMISSION_PRESETS[choice])
+        else:
+            self._update_status()
+
+    def _on_checkbox_toggle(self):
+        if self._updating_vars:
+            return
+        self.preset_var.set("custom")
+        self._update_status()
+
+    def _select_all(self):
+        self.preset_var.set("custom")
+        self._set_omitted(set())
+
+    def _deselect_all(self):
+        self.preset_var.set("custom")
+        self._set_omitted({m["key"] for m in ISO_REPORT_METRIC_CATALOG})
+
+    def _on_ok(self):
+        choice = self.preset_var.get()
+        if choice == "existing" and self.has_existing:
+            self.result = (True, self.omissions_path)
+        elif choice in ISO_OMISSION_PRESETS:
+            write_iso_omissions_csv(self.omissions_path, preset=choice)
+            self.result = (True, self.omissions_path)
+        else:
+            included_keys = {k for k, v in self.metric_vars.items() if v.get() == 1}
+            write_iso_omissions_csv(self.omissions_path, included_keys=included_keys)
+            self.result = (True, self.omissions_path)
+        self.destroy()
+
+    def _on_cancel(self):
+        self.result = (False, None)
+        self.destroy()
 
 
 class LEMSDataCruncher_L2(tk.Frame):
@@ -1216,8 +1404,13 @@ class LEMSDataCruncher_L2(tk.Frame):
         except Exception as e:
             pass
 
-        outputpath = self.folder_path + '//ISOReport.xlsx'
-        LEMS_ISOReport(data, units, outputpath, log_path)
+        outputpath = os.path.join(self.folder_path, 'ISOReport.xlsx')
+        omissions_path = os.path.join(self.folder_path, ISO_OMISSIONS_FILENAME)
+        if getattr(self, 'inputmethod', '1') == '1':
+            confirmed, omissions_path = prompt_iso_report_omissions(self.root, omissions_path)
+            if not confirmed:
+                return
+        LEMS_ISOReport(data, units, outputpath, log_path, omissions_path=omissions_path)
 
         # round to 3 decimals
         round_data = {}
