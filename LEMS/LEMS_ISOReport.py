@@ -5,8 +5,28 @@ import numpy as np
 from openpyxl import Workbook
 from openpyxl.styles import Font, Alignment, PatternFill, Border, Side
 from openpyxl.utils import get_column_letter
+try:
+    from openpyxl.cell.rich_text import CellRichText, TextBlock
+    from openpyxl.cell.text import InlineFont
+except ImportError:
+    CellRichText = None
+    TextBlock = None
+    InlineFont = None
 import math
 import  LEMS_DataProcessing_IO as io
+
+_CONSERVATIVE_CI_SIDE = {
+    "eff_wo_char": "lower",
+    "eff_w_char": "lower",
+    "PM_useful_eng_deliver": "upper",
+    "CO_useful_eng_deliver": "upper",
+}
+
+
+def _format_ci_bound_1dp(val):
+    """Format a numeric CI bound to 1 decimal place preserving trailing .0."""
+    s = f"{round(val, 1):.1f}"
+    return "0.0" if s == "-0.0" else s
 
 ISO_OMISSIONS_FILENAME = "ISOReportOmissions.csv"
 
@@ -388,7 +408,21 @@ def LEMS_ISOReport(data_values, units, outputpath, logpath, omissions_path=None)
                             if not isinstance(high, str) and not math.isnan(high) and not isinstance(low,
                                                                                                      str) and not math.isnan(
                                 low):
-                                ws[f'{col}{curr_row}'] = f"{round(low, 1)} - {round(high, 1)}"
+                                low_str = _format_ci_bound_1dp(low)
+                                high_str = _format_ci_bound_1dp(high)
+                                side = _CONSERVATIVE_CI_SIDE.get(metric["key_base"]) if phase == "_weighted" else None
+                                if side == "lower" and CellRichText is not None:
+                                    ws[f'{col}{curr_row}'] = CellRichText(
+                                        TextBlock(InlineFont(b=True), low_str),
+                                        TextBlock(InlineFont(b=False), f" - {high_str}"),
+                                    )
+                                elif side == "upper" and CellRichText is not None:
+                                    ws[f'{col}{curr_row}'] = CellRichText(
+                                        TextBlock(InlineFont(b=False), f"{low_str} - "),
+                                        TextBlock(InlineFont(b=True), high_str),
+                                    )
+                                else:
+                                    ws[f'{col}{curr_row}'] = f"{low_str} - {high_str}"
                                 ws[f'{col}{curr_row}'].alignment = Alignment(horizontal='right')
                             else:
                                 ws[f'{col}{curr_row}'] = "-"

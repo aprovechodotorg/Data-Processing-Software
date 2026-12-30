@@ -37,10 +37,12 @@ from import_iso_report import (  # noqa: E402
     extract_macro_values,
     extract_marker_block,
     format_cell_tex,
+    format_ci_cell_tex,
     format_fixed_1dp,
     format_number,
     has_marker_block,
     is_power_sheet_empty,
+    load_iso_workbook,
     parse_bkg_carbon_table,
     parse_energy_inputs,
     parse_power_sheet,
@@ -394,7 +396,7 @@ def load_stove_bundle(stove_path: Path, explicit_name: str | None = None) -> dic
     if not excel_path.is_file():
         raise FileNotFoundError(f"ISOReport.xlsx not found: {excel_path}")
 
-    wb = openpyxl.load_workbook(excel_path, data_only=True)
+    wb = load_iso_workbook(excel_path)
     replicates = discover_replicates(stove_dir)
     energy_meta = parse_energy_inputs(replicates)
     fuel_meta = extract_fuel_meta_from_wb(wb)
@@ -514,9 +516,16 @@ def extract_iso_summary_entries(
                 cur_r = r + k
                 stat_raw = format_number(ws.cell(cur_r, 2).value)
                 stat_label = format_cell_tex(stat_raw)
+                stat_low = stat_raw.strip().lower()
                 if is_score:
                     comb_val = ""
-                elif stat_raw.strip().lower() in ("mean", "sd"):
+                elif stat_low == "90% ci":
+                    comb_val = format_ci_cell_tex(
+                        ws.cell(cur_r, 6).value,
+                        metric_raw,
+                        highlight_conservative=True,
+                    ) or "-"
+                elif stat_low in ("mean", "sd"):
                     comb_val = format_fixed_1dp(ws.cell(cur_r, 6).value) or "-"
                 else:
                     comb_val = format_cell_tex(ws.cell(cur_r, 6).value) or "-"

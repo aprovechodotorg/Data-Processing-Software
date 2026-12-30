@@ -22,6 +22,10 @@ from pathlib import Path
 from typing import Any
 
 import openpyxl
+try:
+    from openpyxl.cell.rich_text import CellRichText
+except ImportError:
+    CellRichText = None
 
 STATIC_TEMPLATE_FIGURES = (
     "logo_aprovecho.jpg",
@@ -128,6 +132,68 @@ def parse_tier_ranges_table(
         r"\end{table}",
     ])
     return "\n".join(lines)
+
+
+def load_iso_workbook(excel_path: Path) -> openpyxl.Workbook:
+    """Load ISOReport.xlsx preserving inline rich-text bolding when supported."""
+    try:
+        return openpyxl.load_workbook(excel_path, data_only=True, rich_text=True)
+    except TypeError:
+        return openpyxl.load_workbook(excel_path, data_only=True)
+
+
+def _conservative_ci_side(metric_name: str) -> str | None:
+    """Return 'lower' for Thermal Efficiency, 'upper' for PM2.5/CO, else None."""
+    low = metric_name.strip().lower()
+    if "thermal efficiency" in low:
+        return "lower"
+    if "pm2.5" in low or low.startswith("co ") or "co per" in low:
+        return "upper"
+    return None
+
+
+def format_ci_cell_tex(
+    val: Any,
+    metric_name: str,
+    *,
+    highlight_conservative: bool = False,
+) -> str:
+    """Format a 90% CI cell, preserving Excel bold runs or falling back to conservative bound."""
+    if CellRichText is not None and isinstance(val, CellRichText):
+        has_bold = any(bool(getattr(block, "font", None) and block.font.b) for block in val)
+        if has_bold:
+            parts: list[str] = []
+            for block in val:
+                text = block.text if hasattr(block, "text") else str(block)
+                is_bold = bool(getattr(block, "font", None) and block.font.b)
+                if is_bold and text.strip():
+                    m = re.match(r"^(\s*)(.*?)(\s*)$", text, re.DOTALL)
+                    assert m is not None
+                    lead, core, trail = m.groups()
+                    if re.fullmatch(r"-?\d+(?:\.\d+)?", core):
+                        core_tex = format_fixed_1dp(core)
+                    else:
+                        core_tex = escape_latex(core)
+                    parts.append(f"{lead}\\textbf{{{core_tex}}}{trail}")
+                else:
+                    parts.append(escape_latex(text))
+            return "".join(parts).strip()
+        val = str(val)
+
+    s = format_number(val)
+    m_ci = re.match(r"^\s*(-?\d+(?:\.\d+)?)\s*[-–—]\s*(-?\d+(?:\.\d+)?)\s*$", s)
+    if m_ci:
+        low_s = format_fixed_1dp(m_ci.group(1))
+        high_s = format_fixed_1dp(m_ci.group(2))
+        if highlight_conservative:
+            side = _conservative_ci_side(metric_name)
+            if side == "lower":
+                return rf"\textbf{{{low_s}}} - {high_s}"
+            if side == "upper":
+                return rf"{low_s} - \textbf{{{high_s}}}"
+        return rf"{low_s} - {high_s}"
+
+    return format_cell_tex(val)
 
 
 def format_number(val: Any) -> str:
@@ -334,11 +400,18 @@ def parse_summary_table(ws: openpyxl.worksheet.worksheet.Worksheet) -> tuple[str
                 cur_r = r + k
                 stat_raw = format_number(ws.cell(cur_r, 2).value)
                 stat = format_cell_tex(stat_raw)
-                fmt_fn = format_fixed_1dp if stat_raw.strip().lower() in ("mean", "sd") else format_cell_tex
-                hi = fmt_fn(ws.cell(cur_r, 3).value)
-                med = fmt_fn(ws.cell(cur_r, 4).value)
-                lo = fmt_fn(ws.cell(cur_r, 5).value)
-                comb = fmt_fn(ws.cell(cur_r, 6).value)
+                stat_low = stat_raw.strip().lower()
+                if stat_low == "90% ci":
+                    hi = format_ci_cell_tex(ws.cell(cur_r, 3).value, metric_raw, highlight_conservative=False)
+                    med = format_ci_cell_tex(ws.cell(cur_r, 4).value, metric_raw, highlight_conservative=False)
+                    lo = format_ci_cell_tex(ws.cell(cur_r, 5).value, metric_raw, highlight_conservative=False)
+                    comb = format_ci_cell_tex(ws.cell(cur_r, 6).value, metric_raw, highlight_conservative=True)
+                else:
+                    fmt_fn = format_fixed_1dp if stat_low in ("mean", "sd") else format_cell_tex
+                    hi = fmt_fn(ws.cell(cur_r, 3).value)
+                    med = fmt_fn(ws.cell(cur_r, 4).value)
+                    lo = fmt_fn(ws.cell(cur_r, 5).value)
+                    comb = fmt_fn(ws.cell(cur_r, 6).value)
                 m_cell = rf"\multirow{{{row_span}}}{{*}}{{\raggedright\arraybackslash {metric_tex}}}" if k == 0 else ""
                 t_cell = rf"\multirow{{{row_span}}}{{*}}{{{tier_tex}}}" if k == 0 else ""
                 lines.append(rf"{m_cell} & {stat} & {hi} & {med} & {lo} & {comb} & {t_cell} \\")
@@ -1040,7 +1113,7 @@ def main() -> int:
         print(f"Error: Template file not found: {template_path}", file=sys.stderr)
         return 1
 
-    wb = openpyxl.load_workbook(excel_path, data_only=True)
+    wb = load_iso_workbook(excel_path)
     replicates = discover_replicates(test_dir)
     energy_meta = parse_energy_inputs(replicates)
 
